@@ -6,6 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0816">
 <title>동스데이: 오픈월드 RPG</title>
+<meta name="description" content="세마고등학교 차원 균열을 막는 3D 오픈월드 판타지 RPG — 《동스데이: 오픈월드 RPG》">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
 <style>
   :root{
     --bg:#0b0816;
@@ -26,13 +31,13 @@
     --safe-b:env(safe-area-inset-bottom, 0px);
     --safe-l:env(safe-area-inset-left, 0px);
     --safe-r:env(safe-area-inset-right, 0px);
-    --f-title:'Black Han Sans','Do Hyeon','Jua',sans-serif;
-    --f-head:'Do Hyeon','Jua','Pretendard',sans-serif;
+    --f-title:'Black Han Sans','Jua','Pretendard',sans-serif;
+    --f-head:'Pretendard','Jua',sans-serif;
     --f-body:'Pretendard',-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;
     --f-num:'Barlow Condensed','Pretendard',sans-serif;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
-  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--f-body);overscroll-behavior:none;touch-action:none}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--f-body);overscroll-behavior:none;touch-action:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
   button{font-family:inherit;color:inherit;border:none;background:none;cursor:pointer;padding:0}
   #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
   .hidden{display:none !important}
@@ -141,6 +146,21 @@
   #warningBanner span{display:block;font-family:var(--f-num);font-size:13px;letter-spacing:0.5em;color:#ff9aa5;font-weight:700}
   #warningBanner b{display:block;font-family:var(--f-title);font-weight:400;font-size:clamp(22px,6.2vw,36px);color:#fff2f2;text-shadow:0 0 18px rgba(255,70,90,0.9),0 2px 0 #3a0208}
   #warningBanner em{display:block;font-style:normal;font-family:var(--f-head);font-size:15px;letter-spacing:0.08em;color:#ffc9cf;margin-top:2px;text-shadow:0 1px 4px #000}
+
+  /* ---------- cinematic narration ---------- */
+  #narration{position:fixed;left:50%;bottom:calc(268px + var(--safe-b));transform:translateX(-50%);z-index:46;width:min(560px,calc(100vw - 24px - var(--safe-l) - var(--safe-r)));pointer-events:none;animation:narrIn .38s ease both}
+  #narration .narr-box{position:relative;pointer-events:auto;background:linear-gradient(180deg, rgba(10,6,24,0.9), rgba(6,4,16,0.95));border:1px solid rgba(246,196,83,0.5);border-radius:16px;padding:11px 14px 9px 19px;box-shadow:0 12px 34px rgba(0,0,0,0.65), 0 0 26px rgba(246,196,83,0.12), inset 0 1px 0 rgba(255,232,168,0.14);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);overflow:hidden}
+  #narration .narr-box::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,#ffe08a,#d18b1e 55%,rgba(209,139,30,0.15));box-shadow:0 0 12px rgba(246,196,83,0.6)}
+  #narration .narr-box::after{content:'';position:absolute;right:9px;top:8px;width:24px;height:24px;border-top:1px solid rgba(246,196,83,0.45);border-right:1px solid rgba(246,196,83,0.45);border-top-right-radius:6px;pointer-events:none;opacity:0.7}
+  .narr-chapter{display:flex;align-items:center;gap:6px;font-family:var(--f-head);font-weight:800;font-size:12.5px;letter-spacing:0.14em;color:var(--gold-hi);text-shadow:0 0 12px rgba(246,196,83,0.45);margin-bottom:3px}
+  .narr-chapter .narr-glyph{font-size:9px;color:var(--gold);letter-spacing:0}
+  #narrText{margin:0;min-height:46px;font-family:var(--f-body);font-size:15px;font-weight:500;line-height:1.55;letter-spacing:-0.005em;color:#f8f2e2;text-shadow:0 1px 3px rgba(0,0,0,0.9);word-break:keep-all}
+  #narration.typing #narrText::after{content:'▌';display:inline-block;margin-left:2px;color:var(--gold-hi);animation:narrCaret .75s steps(1) infinite;font-size:0.85em}
+  .narr-actions{display:flex;align-items:center;gap:8px;margin-top:7px}
+  .narr-step{font-family:var(--f-num);font-size:11.5px;letter-spacing:0.1em;color:rgba(226,212,170,0.72);flex:0 0 auto}
+  .narr-btn{min-height:34px;padding:5px 14px;border-radius:10px;font-family:var(--f-head);font-size:13.5px;font-weight:700;letter-spacing:0.03em;border:1px solid rgba(246,196,83,0.45);background:linear-gradient(180deg,#ffd978,#e8a52c 55%,#b97712);color:#241505;box-shadow:0 3px 10px rgba(246,180,60,0.3), inset 0 1px 0 rgba(255,255,255,0.45);transition:transform .08s,filter .12s}
+  .narr-btn:active{transform:scale(0.95);filter:brightness(1.12)}
+  .narr-btn.ghost{margin-left:auto;background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.16);color:var(--dim);box-shadow:none}
 
   /* toasts */
   #toastWrap{position:fixed;left:50%;transform:translateX(-50%);top:calc(168px + var(--safe-t));z-index:45;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;width:min(360px,88vw)}
@@ -270,6 +290,13 @@
   .tut-cell b{display:block;font-family:var(--f-head);font-weight:400;font-size:14px;color:var(--gold-hi);margin-bottom:2px}
   .tut-cell span{font-size:11.5px;color:var(--dim);line-height:1.35;display:block}
 
+  /* ---------- typography weights (Pretendard heads/buttons) ---------- */
+  .guide-name,.game-title span,.class-card .cc-name,.cd-info h3,.dg-name,.item-card .ic-name,.map-card .mc-name,.q-label,.boss-head,.inv-section h4,.tut-cell b{font-weight:800}
+  .btn,.act-btn,.menu-item,.dg-topic,.map-card .mc-status,#warningBanner em,.skill-row b,.hud-name-row{font-weight:700}
+  .end-quote{font-weight:600}
+
+  @keyframes narrIn{from{opacity:0;transform:translate(-50%,14px) scale(0.98)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+  @keyframes narrCaret{0%,100%{opacity:1}50%{opacity:0}}
   @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
   @keyframes popIn{from{transform:scale(0.94);opacity:0}to{transform:scale(1);opacity:1}}
   @keyframes toastIn{from{transform:translateY(-8px);opacity:0}to{transform:translateY(0);opacity:1}}
@@ -287,11 +314,20 @@
   @media (min-width:900px){
     #joyBase{left:calc(30px + var(--safe-l));bottom:calc(30px + var(--safe-b))}
     #actionPad{right:calc(24px + var(--safe-r));bottom:calc(20px + var(--safe-b));transform:scale(1.08)}
+    #narration{bottom:calc(26px + var(--safe-b))}
   }
   @media (max-height:680px){
     .title-badge{display:none}
     .game-title{font-size:clamp(36px,10vw,56px)}
     .guide-bubble p{font-size:13px}
+    #narration{bottom:calc(218px + var(--safe-b))}
+    #narration .narr-box{padding:8px 11px 7px 15px}
+    #narrText{font-size:13.5px;min-height:40px}
+  }
+  @media (max-height:560px){
+    #narration{bottom:calc(12px + var(--safe-b));width:min(520px,64vw)}
+    #narrText{min-height:0;font-size:13px}
+    .narr-step{display:none}
   }
 </style>
 </head>
@@ -388,6 +424,19 @@
 <div id="warningBanner" class="hidden"><span>WARNING</span><b id="warningText"></b><em id="warningSub"></em></div>
 <div id="toastWrap"></div>
 <div id="dmgLayer"></div>
+
+<!-- ================= CINEMATIC NARRATION ================= -->
+<div id="narration" class="hidden" aria-live="polite">
+  <div class="narr-box">
+    <div class="narr-chapter"><span class="narr-glyph">◆</span><span id="narrChapter">나레이션</span></div>
+    <p id="narrText"></p>
+    <div class="narr-actions">
+      <span class="narr-step" id="narrStep"></span>
+      <button id="btnNarrSkip" class="narr-btn ghost" type="button">건너뛰기</button>
+      <button id="btnNarrNext" class="narr-btn" type="button">다음 ▶</button>
+    </div>
+  </div>
+</div>
 
 <!-- ================= GENERIC MODAL ================= -->
 <div id="modalBack" class="modal-back hidden">

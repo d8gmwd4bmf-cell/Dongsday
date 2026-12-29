@@ -16,6 +16,7 @@
       'hud', 'hudClassName', 'hudClassIcon', 'hudLv', 'hpFill', 'hpText', 'mpFill', 'mpText', 'expFill', 'expText', 'goldText', 'stoneText',
       'btnMenu', 'btnGuide', 'btnMap', 'questBox', 'questText', 'bossBar', 'bossName', 'bossPhase', 'bossHpFill',
       'regionBanner', 'warningBanner', 'warningText', 'toastWrap', 'dmgLayer',
+      'narration', 'narrChapter', 'narrText', 'narrStep', 'btnNarrNext', 'btnNarrSkip',
       'joyZone', 'joyBase', 'joyKnob', 'btnAttack', 'btnAuto', 'btnDodge', 'btnSkill1', 'btnSkill2', 'btnSkill3',
       'modalBack', 'modalCard', 'modalTitle', 'modalClose', 'modalBody',
       'respawnModal', 'respawnText', 'respawnNote', 'btnRespawn',
@@ -44,7 +45,7 @@
   var renderer, scene, camera, clock;
   var titleScene, titleCam, titleGuide, titleRift, titleRing, titleT = 0, titleLineT = 0, titleLineIdx = 0;
   var pv = { renderer: null, scene: null, cam: null, model: null, t: 0 };
-  var worldGroup = null, regionDef = null, regionRT = null, guideNPC = null;
+  var worldGroup = null, regionDef = null, regionRT = null;
   var player = null, boss = null;
   var enemies = [], projectiles = [], particles = [], telegs = [], rings = [], timers = [], fx = [], respawnQueue = [];
   var dmgPool = [], particleIdx = 0;
@@ -54,6 +55,9 @@
   var drag = { id: null, x: 0, y: 0, moved: 0 };
   var keys = {};
   var gameTime = 0, timeScale = 1, slowmoT = 0, regionBannerTimer = null;
+  /* cinematic narration state */
+  var narrSeen = [], narrPending = [], narrHold = false, narrThenEnding = false;
+  var narrState = { id: null, lines: [], idx: 0, full: '', shown: 0, typing: false, timer: null };
 
   /* ============================= SAVE / LOAD ============================= */
   function saveGame() {
@@ -75,7 +79,8 @@
     try { return !!localStorage.getItem('ds_class') && !!localStorage.getItem('ds_progress'); } catch (e) { return false; }
   }
   function clearSave() {
-    try { ['ds_class', 'ds_progress', 'ds_gear', 'ds_meta'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+    try { ['ds_class', 'ds_progress', 'ds_gear', 'ds_meta', 'ds_narr'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+    narrSeen = []; narrPending = [];
   }
   function readSaveSummary() {
     try {
@@ -108,6 +113,114 @@
       S.endingSeen = !!me.endingSeen;
       return true;
     } catch (e) { return false; }
+  }
+
+  /* ============================= CINEMATIC NARRATION ============================= */
+  /* Story narration shown once per id, persisted in localStorage key `ds_narr` */
+  function loadNarrSeen() {
+    try {
+      var a = JSON.parse(localStorage.getItem('ds_narr') || '[]');
+      narrSeen = Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }) : [];
+    } catch (e) { narrSeen = []; }
+  }
+  function saveNarrSeen() {
+    try { localStorage.setItem('ds_narr', JSON.stringify(narrSeen)); } catch (e) {}
+  }
+  function narrIsSeen(id) { return narrSeen.indexOf(id) >= 0; }
+  function narrMarkSeen(id) {
+    if (!narrIsSeen(id)) { narrSeen.push(id); saveNarrSeen(); }
+  }
+  function queueNarration(id) {
+    if (!DS.NARR || !DS.NARR[id] || narrIsSeen(id)) return;
+    if (narrPending.indexOf(id) >= 0) return;
+    narrPending.push(id);
+  }
+  function narrStopTyping() {
+    if (narrState.timer) { clearTimeout(narrState.timer); narrState.timer = null; }
+    narrState.typing = false;
+  }
+  function narrFinishTyping() {
+    narrStopTyping();
+    if (el.narrText) el.narrText.textContent = narrState.full;
+    if (el.narration) el.narration.classList.remove('typing');
+  }
+  function narrTypeTick() {
+    if (!narrState.typing) return;
+    narrState.shown++;
+    if (el.narrText) el.narrText.textContent = narrState.full.slice(0, narrState.shown);
+    if (narrState.shown >= narrState.full.length) { narrFinishTyping(); return; }
+    var ch = narrState.full.charAt(narrState.shown - 1);
+    var delay = ch === ' ' ? 14 : (ch === '.' || ch === ',' || ch === '…' ? 170 : 28);
+    narrState.timer = setTimeout(narrTypeTick, delay);
+  }
+  function narrShowLine() {
+    narrStopTyping();
+    narrState.full = narrState.lines[narrState.idx] || '';
+    narrState.shown = 0;
+    narrState.typing = true;
+    if (el.narrText) el.narrText.textContent = '';
+    el.narration.classList.add('typing');
+    el.narrStep.textContent = (narrState.idx + 1) + ' / ' + narrState.lines.length;
+    el.btnNarrNext.textContent = (narrState.idx === narrState.lines.length - 1) ? '계속 ▶' : '다음 ▶';
+    narrTypeTick();
+  }
+  function narrStart(id) {
+    var def = DS.NARR[id];
+    if (!def || !el.narration) return;
+    narrMarkSeen(id);
+    narrState.id = id;
+    narrState.lines = def.lines || [];
+    narrState.idx = 0;
+    el.narrChapter.textContent = def.chapter || '나레이션';
+    el.narration.classList.remove('hidden');
+    el.narration.style.animation = 'none';
+    void el.narration.offsetWidth;
+    el.narration.style.animation = '';
+    narrShowLine();
+  }
+  function narrNext() {
+    if (!narrState.id) return;
+    if (narrState.typing) { narrFinishTyping(); return; }
+    if (narrState.idx < narrState.lines.length - 1) {
+      narrState.idx++;
+      A.sfx('ui2');
+      narrShowLine();
+      return;
+    }
+    narrClose();
+  }
+  function narrClose() {
+    narrStopTyping();
+    narrState.id = null;
+    narrState.lines = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
+    if (el.narration) { el.narration.classList.add('hidden'); el.narration.classList.remove('typing'); }
+    if (el.narrText) el.narrText.textContent = '';
+    A.sfx('ui');
+  }
+  function narrSkip() { if (narrState.id) narrClose(); }
+  function narrClear() {
+    narrPending = [];
+    narrHold = false; narrThenEnding = false;
+    narrStopTyping();
+    narrState.id = null; narrState.lines = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
+    if (el.narration) { el.narration.classList.add('hidden'); el.narration.classList.remove('typing'); }
+    if (el.narrText) el.narrText.textContent = '';
+  }
+  function narrFlush() {
+    while (narrPending.length) {
+      var id = narrPending.shift();
+      if (narrIsSeen(id) || !DS.NARR || !DS.NARR[id]) continue;
+      narrStart(id);
+      return;
+    }
+  }
+  function narrTick() {
+    if (mode !== 'play' || modalOpen || endingOpen || respawnOpen || narrHold) return;
+    if (!narrState.id && narrPending.length && player && !player.dead) narrFlush();
+    if (narrThenEnding && !narrState.id && !narrPending.length && !modalOpen && player && !player.dead) {
+      narrThenEnding = false;
+      startEnding();
+    }
   }
 
   /* ============================= STATS / ITEMS ============================= */
@@ -1325,6 +1438,7 @@
     el.warningBanner.classList.remove('hidden');
     A.sfx('boss');
     A.playBgm(regionDef.bossBgm);
+    queueNarration('enc_' + regionDef.id);
     shake(0.7);
     var toYaw = Math.atan2(player.pos.x - b.pos.x, player.pos.z - b.pos.z);
     camCine = { t: 0, dur: 2.3, fromYaw: cam.yaw, toYaw: toYaw };
@@ -1346,6 +1460,7 @@
     b.phase = 2; b.transitionT = 1.4; b.invuln = 1.5; b.patternCd = 2.0; b.dash = null;
     A.sfx('boss'); A.playBgm('boss4b');
     showToast('닥터 동: "이 교실도, 이 학교도... 전부 내 동현월드가 된다!"', 'bad', 2800);
+    queueNarration('dong_phase2');
     addExpandingRing(b.pos, 1.5, 18, 28, 0, 0x9d4dff);
     addRingVisual(b.pos, 0xb455ff, 10, 0.8);
     shake(0.9);
@@ -1724,6 +1839,7 @@
       addItem(it); drops.push(it);
     }
     saveGame();
+    queueNarration('def_' + idx);
     setTimeout(function () {
       if (mode !== 'play') return;
       showRewardModal(bd, bd.exp, gold, stones, drops, newUnlock, idx);
@@ -1752,7 +1868,7 @@
     openModal('보스 격파', html, function () {
       updateQuest();
       if (newUnlock >= 0) showToast('🔓 새 지역 해금! <b>' + DS.REGIONS[newUnlock].name + '</b> — 🗺️ 지도에서 이동하세요', 'gold', 3200);
-      if (idx === 3) startEnding();
+      if (idx === 3) narrThenEnding = true;
     });
   }
 
@@ -1767,25 +1883,14 @@
     fx.forEach(function (f) { if (f.obj && f.obj.parent) f.obj.parent.remove(f.obj); disposeObj(f.obj); });
     fx = [];
     if (worldGroup) { scene.remove(worldGroup); W.disposeGroup(worldGroup); worldGroup = null; }
-    enemies = []; boss = null; timers = []; respawnQueue = []; guideNPC = null;
+    enemies = []; boss = null; timers = []; respawnQueue = [];
     el.bossBar.classList.add('hidden');
     el.warningBanner.classList.add('hidden');
     camCine = null;
   }
 
-  function spawnGuideNPC() {
-    var sp = regionDef.spawn;
-    var m = buildSeunghoon(1.25);
-    m.group.position.set(sp.x + 2.9, 0, sp.z + 1.6);
-    m.group.rotation.y = Math.PI + 0.4;
-    worldGroup.add(m.group);
-    var marker = W.mesh(W.G.cone, new T.MeshBasicMaterial({ color: 0xffd45a, transparent: true, opacity: 0.9 }), 0.34, 0.6, 0.34, 0, 3.1, 0);
-    marker.rotation.x = Math.PI;
-    m.group.add(marker);
-    guideNPC = { model: m, marker: marker, t: 0 };
-  }
-
   function loadRegion(idx) {
+    narrClear();
     cleanupRegion();
     S.region = idx;
     regionDef = DS.REGIONS[idx];
@@ -1803,8 +1908,6 @@
     player.model.body.rotation.x = 0;
     cam.yaw = 0; cam.pitch = 0.5; cam.dist = 9.8; cam.shake = 0;
 
-    spawnGuideNPC();
-
     for (var i = 0; i < Math.min(5, regionDef.spawnPoints.length); i++) {
       var pt = regionDef.spawnPoints[i];
       spawnMob(regionDef.mobs[i % 2], false, new T.Vector3(pt[0], 0, pt[1]), i);
@@ -1816,6 +1919,7 @@
     A.playBgm(regionDef.bgm);
     updateQuest();
     showRegionBanner(regionDef);
+    queueNarration('region_' + regionDef.id);
     saveGame();
   }
 
@@ -2129,7 +2233,7 @@
       '<div class="tut-cell"><b>😎 승훈이</b><span>언제든 💬 버튼으로 세계관·보스 정보를 물어봐!</span></div>' +
       '</div>' +
       '<button class="btn btn-gold big" data-act="tutorialDone">모험 시작!</button>';
-    openModal('튜토리얼', html);
+    openModal('튜토리얼', html, function () { narrHold = false; });
   }
 
   /* ============================= TITLE / CLASS / FLOW ============================= */
@@ -2147,6 +2251,7 @@
   }
   function showTitle() {
     mode = 'title';
+    narrClear();
     if (el.hud) el.hud.classList.add('hidden');
     el.classScreen.classList.add('hidden');
     el.endingScreen.classList.add('hidden');
@@ -2215,6 +2320,7 @@
     var a = { id: 'starter_a', slot: 'armor', name: '세마 교복 상반신', tier: 0, enh: 0, reg: 0, def: 4, hp: 26 };
     S.inventory = [w, a];
     S.equipped = { weapon: w.id, armor: a.id };
+    narrSeen = []; saveNarrSeen();
     wipePlayer();
     createPlayer();
     mode = 'play';
@@ -2226,9 +2332,13 @@
     loadRegion(0);
     saveGame();
     if (!S.tutorialSeen) {
+      narrHold = true;
       S.tutorialSeen = true;
       saveGame();
-      setTimeout(function () { if (mode === 'play' && !modalOpen) openTutorial(); }, 500);
+      setTimeout(function () {
+        if (mode === 'play' && !modalOpen) openTutorial();
+        else narrHold = false;
+      }, 500);
     }
   }
 
@@ -2273,6 +2383,7 @@
   /* ============================= ENDING ============================= */
   function startEnding() {
     if (mode === 'ending') return;
+    narrClear();
     if (boss && boss.alive) { boss.alive = false; boss.active = false; }
     if (regionRT && regionRT.applyEnding) regionRT.applyEnding();
     if (worldGroup) {
@@ -2363,6 +2474,8 @@
       onModalAct(b.dataset.act, b);
     });
 
+    el.btnNarrNext.addEventListener('click', function () { narrNext(); });
+    el.btnNarrSkip.addEventListener('click', function () { narrSkip(); });
     el.btnRespawn.addEventListener('click', function () { A.sfx('ui'); doRespawn(); });
     el.btnEndingContinue.addEventListener('click', function () { A.sfx('ui'); endingContinue(); });
     el.btnEndingNew.addEventListener('click', function () { A.sfx('ui'); endingNewRun(); });
@@ -2499,16 +2612,11 @@
       updatePlayer(dt);
       updateEnemies(dt);
       updateBoss(dt);
-      if (guideNPC) {
-        guideNPC.t += dt;
-        poseHumanoid(guideNPC.model, { t: guideNPC.t, walk: 0, walkPhase: 0, wave: true });
-        guideNPC.model.parts.armL.rotation.z = 0.3;
-        guideNPC.marker.position.y = 3.1 + Math.sin(guideNPC.t * 3) * 0.12;
-      }
       if (regionRT && regionRT.update) regionRT.update(dt, gameTime);
       updateRespawns(dt);
       if (player.dead && !respawnOpen && !modalOpen && player.deathT > 0.9) showRespawnModal();
     }
+    narrTick();
     updateCamera(raw);
     camera.updateMatrixWorld();
     updateDamageNumbers(raw);
@@ -2537,7 +2645,11 @@
     setAuto: function (v) { autoAttack = !!v; updateAutoBtn(); },
     openModal: function () { return modalOpen; },
     world: function () { return worldGroup; },
-    cam3: function () { return camera; }
+    cam3: function () { return camera; },
+    narr: function () { return { active: narrState.id, pending: narrPending.slice(), seen: narrSeen.slice(), hold: narrHold, thenEnding: narrThenEnding, typing: narrState.typing }; },
+    narrText: function () { return el.narrText ? el.narrText.textContent : ''; },
+    narrNext: narrNext, narrSkip: narrSkip, queueNarration: queueNarration,
+    clearNarr: function () { narrSeen = []; saveNarrSeen(); narrClear(); }
   };
 
   /* ============================= BOOT ============================= */
@@ -2553,6 +2665,7 @@
       return;
     }
     wireEvents();
+    loadNarrSeen();
     updateAutoBtn();
     refreshTitle();
     showTitle();
