@@ -14,8 +14,8 @@
     ['gl', 'titleScreen', 'btnContinue', 'btnStart', 'btnTitleGuide', 'btnTitleSound', 'guideLine',
       'classScreen', 'classCards', 'classDetail', 'btnClassConfirm', 'btnClassBack',
       'hud', 'hudClassName', 'hudClassIcon', 'hudLv', 'hpFill', 'hpText', 'mpFill', 'mpText', 'expFill', 'expText', 'goldText', 'stoneText',
-      'btnMenu', 'btnGuide', 'btnMap', 'questBox', 'questText', 'bossBar', 'bossName', 'bossPhase', 'bossHpFill',
-      'regionBanner', 'warningBanner', 'warningText', 'toastWrap', 'dmgLayer',
+      'btnMenu', 'btnGuide', 'btnMap', 'btnEquip', 'questBox', 'questText', 'bossBar', 'bossName', 'bossPhase', 'bossHpFill',
+      'regionBanner', 'warningBanner', 'warningText', 'bossReveal', 'bossRevealTitle', 'bossRevealName', 'toastWrap', 'dmgLayer',
       'narration', 'narrChapter', 'narrText', 'narrStep', 'btnNarrNext', 'btnNarrSkip',
       'joyZone', 'joyBase', 'joyKnob', 'btnAttack', 'btnAuto', 'btnDodge', 'btnSkill1', 'btnSkill2', 'btnSkill3',
       'modalBack', 'modalCard', 'modalTitle', 'modalClose', 'modalBody',
@@ -44,7 +44,7 @@
   /* ============================= ENGINE VARS ============================= */
   var renderer, scene, camera, clock;
   var titleScene, titleCam, titleGuide, titleRift, titleRing, titleT = 0, titleLineT = 0, titleLineIdx = 0;
-  var pv = { renderer: null, scene: null, cam: null, model: null, t: 0 };
+  var pv = { renderer: null, scene: null, cam: null, model: null, t: 0, mode: null };
   var worldGroup = null, regionDef = null, regionRT = null;
   var player = null, boss = null;
   var enemies = [], projectiles = [], particles = [], telegs = [], rings = [], timers = [], fx = [], respawnQueue = [];
@@ -58,8 +58,59 @@
   /* cinematic narration state */
   var narrSeen = [], narrPending = [], narrHold = false, narrThenEnding = false;
   var narrState = { id: null, lines: [], idx: 0, full: '', shown: 0, typing: false, timer: null };
+  /* narration cutscene camera: temporary 승훈 stage → boss reveal → smooth hand-back */
+  var cut = {
+    active: false, id: null, phase: null, t: 0, phaseT: 0, sh: null,
+    shPos: new T.Vector3(), shYaw: 0, hasBoss: false, bossRef: null,
+    bossPos: new T.Vector3(), bossYaw: 0, bossScale: 1.75, bannerOn: false, lastLook: new T.Vector3()
+  };
+  var cutBannerTimer = null;
+  var camBlend = null;
 
   /* ============================= SAVE / LOAD ============================= */
+  /* Backwards-compatible gear normalization: every save shape (missing slot/enh/reg, item-object equipped, legacy array) becomes a valid 1-weapon + 1-armor state */
+  function normalizeItem(it, slotHint) {
+    if (!it || typeof it !== 'object') return null;
+    var slot = (it.slot === 'weapon' || it.slot === 'armor') ? it.slot : (slotHint || (it.atk != null && it.def == null ? 'weapon' : 'armor'));
+    it.slot = slot;
+    if (!it.id) it.id = 'it' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    if (!it.name) it.name = slot === 'weapon' ? '낡은 무기' : '낡은 방어구';
+    it.tier = clamp(parseInt(it.tier, 10) || 0, 0, 3);
+    it.enh = clamp(parseInt(it.enh, 10) || 0, 0, DS.ENHANCE_MAX);
+    it.reg = Math.max(0, parseInt(it.reg, 10) || 0);
+    if (slot === 'weapon') {
+      it.atk = Math.max(1, Math.round(Number(it.atk) || 8)); delete it.def; delete it.hp;
+    } else {
+      it.def = Math.max(0, Math.round(Number(it.def) || 2)); it.hp = Math.max(0, Math.round(Number(it.hp) || 10)); delete it.atk;
+    }
+    return it;
+  }
+  function normalizeGear(gr) {
+    var inv = [], seenIds = {};
+    var rawInv = gr && Array.isArray(gr.inventory) ? gr.inventory : (Array.isArray(gr) ? gr : []);
+    for (var i = 0; i < rawInv.length; i++) {
+      var it = normalizeItem(rawInv[i]);
+      if (!it) continue;
+      if (seenIds[it.id]) it.id = it.id + '_' + i;
+      seenIds[it.id] = true;
+      inv.push(it);
+    }
+    var eq = { weapon: null, armor: null };
+    var rawEq = gr && gr.equipped && typeof gr.equipped === 'object' ? gr.equipped : {};
+    ['weapon', 'armor'].forEach(function (slot) {
+      var ref = rawEq[slot];
+      if (!ref) return;
+      var obj = (typeof ref === 'object') ? ref : null;
+      var id = obj ? obj.id : ref;
+      var found = null;
+      for (var j = 0; j < inv.length; j++) if (inv[j].id === id) { found = inv[j]; break; }
+      if (!found && obj) { found = normalizeItem(obj, slot); if (found) { if (seenIds[found.id]) found.id = found.id + '_eq'; seenIds[found.id] = true; inv.push(found); } }
+      if (found && found.slot === slot) eq[slot] = found.id;
+    });
+    S.inventory = inv;
+    S.equipped = eq;
+  }
+
   function saveGame() {
     if (!S.classId) return false;
     try {
@@ -108,6 +159,7 @@
       S.kills = pr.kills || 0; S.deaths = pr.deaths || 0; S.playTime = pr.playTime || 0;
       S.startedAt = pr.startedAt || Date.now(); S.clearedAt = pr.clearedAt || 0;
       if (gr) { S.inventory = Array.isArray(gr.inventory) ? gr.inventory : []; S.equipped = gr.equipped || { weapon: null, armor: null }; }
+      normalizeGear(gr);
       S.muted = me.muted != null ? !!me.muted : muted;
       S.tutorialSeen = me.tutorialSeen != null ? !!me.tutorialSeen : tut;
       S.endingSeen = !!me.endingSeen;
@@ -162,6 +214,19 @@
     el.narration.classList.add('typing');
     el.narrStep.textContent = (narrState.idx + 1) + ' / ' + narrState.lines.length;
     el.btnNarrNext.textContent = (narrState.idx === narrState.lines.length - 1) ? '계속 ▶' : '다음 ▶';
+    /* final line → pan/zoom to the region boss with the boss name reveal; earlier lines stay on 승훈 */
+    if (cut.active && cut.id === narrState.id) {
+      var isLast = narrState.idx >= narrState.lines.length - 1;
+      if (isLast && cut.hasBoss) {
+        if (cut.phase !== 'boss') {
+          cut.phase = 'boss'; cut.phaseT = 0;
+          if (cut.bossRef && cut.bossRef.def) showBossReveal(cut.bossRef.def);
+        }
+      } else if (!isLast && cut.phase === 'boss') {
+        cut.phase = 'seunghoon'; cut.phaseT = 0;
+        hideBossReveal();
+      }
+    }
     narrTypeTick();
   }
   function narrStart(id) {
@@ -176,6 +241,8 @@
     el.narration.style.animation = 'none';
     void el.narration.offsetWidth;
     el.narration.style.animation = '';
+    if (isCineNarr(id)) startNarrationCutscene(id);
+    else if (cut.active) endNarrationCutscene(true);
     narrShowLine();
   }
   function narrNext() {
@@ -195,6 +262,7 @@
     narrState.lines = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
     if (el.narration) { el.narration.classList.add('hidden'); el.narration.classList.remove('typing'); }
     if (el.narrText) el.narrText.textContent = '';
+    if (cut.active) endNarrationCutscene(false);
     A.sfx('ui');
   }
   function narrSkip() { if (narrState.id) narrClose(); }
@@ -205,6 +273,7 @@
     narrState.id = null; narrState.lines = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
     if (el.narration) { el.narration.classList.add('hidden'); el.narration.classList.remove('typing'); }
     if (el.narrText) el.narrText.textContent = '';
+    endNarrationCutscene(true);
   }
   function narrFlush() {
     while (narrPending.length) {
@@ -221,6 +290,168 @@
       narrThenEnding = false;
       startEnding();
     }
+  }
+
+  /* ============================= NARRATION CINEMATIC CAMERA ============================= */
+  /* Only narration ids that stage a cutscene: region intros (region_0..3) and boss encounters (enc_0..3).
+     While lines play, a cutscene-only 플레이보이승훈 (no arrow marker) is framed in the live region;
+     on the final line the camera pans/zooms onto the region boss with the Boss Name banner;
+     on finish or 건너뛰기 he is removed at once and the chase camera blends back in. */
+  function isCineNarr(id) { return /^(region|enc)_[0-3]$/.test(id || ''); }
+
+  function hideBossReveal() {
+    if (cutBannerTimer) { clearTimeout(cutBannerTimer); cutBannerTimer = null; }
+    if (el.bossReveal) { el.bossReveal.classList.add('hidden'); el.bossReveal.classList.remove('out'); el.bossReveal.style.animation = ''; }
+    cut.bannerOn = false;
+  }
+  function showBossReveal(bdef) {
+    if (!el.bossReveal || !bdef) return;
+    el.bossRevealTitle.textContent = bdef.title || '';
+    el.bossRevealName.textContent = bdef.name || '';
+    if (el.warningBanner) el.warningBanner.classList.add('hidden');
+    el.bossReveal.classList.remove('hidden', 'out');
+    el.bossReveal.style.animation = 'none';
+    void el.bossReveal.offsetWidth;
+    el.bossReveal.style.animation = '';
+    cut.bannerOn = true;
+    if (cutBannerTimer) clearTimeout(cutBannerTimer);
+    cutBannerTimer = setTimeout(function () {
+      cutBannerTimer = null;
+      if (el.bossReveal) el.bossReveal.classList.add('out');
+    }, 2600);
+    A.sfx('boss');
+  }
+
+  function startNarrationCutscene(id) {
+    if (!player || !scene) return;
+    endNarrationCutscene(true);
+    var b = (boss && boss.alive) ? boss : null;
+    cut.active = true; cut.id = id; cut.phase = 'seunghoon'; cut.t = 0; cut.phaseT = 0;
+    cut.hasBoss = !!b; cut.bossRef = b; cut.bannerOn = false;
+    camCine = null;
+    camBlend = null;
+    if (el.hud) el.hud.classList.add('cine');
+    if (el.narration) el.narration.classList.add('cine');
+    if (el.regionBanner) el.regionBanner.classList.add('cine');
+    if (el.warningBanner) el.warningBanner.classList.add('hidden');   /* the Boss Name banner takes over on the final line */
+    if (player.group) player.group.visible = false;   /* the player is not staged in the cutscene frame */
+    var dirX = 0, dirZ = -1;
+    if (b) {
+      var dfx = b.pos.x - player.pos.x, dfz = b.pos.z - player.pos.z, dl = Math.hypot(dfx, dfz) || 1;
+      dirX = dfx / dl; dirZ = dfz / dl;
+      cut.bossPos.set(b.pos.x, 0, b.pos.z);
+      cut.bossYaw = Math.atan2(player.pos.x - b.pos.x, player.pos.z - b.pos.z);
+      cut.bossScale = b.def.kind === 'principal' ? 1.95 : (b.def.kind === 'dong' ? 2.05 : 1.75);
+    } else {
+      var df = facingDir(player.yaw); dirX = df.x; dirZ = df.z;
+    }
+    /* 승훈 stands 2.45 units in front of the player toward the boss (never with any field arrow marker) */
+    cut.shPos.set(player.pos.x + dirX * 2.45, 0, player.pos.z + dirZ * 2.45);
+    var tmp = { x: cut.shPos.x, z: cut.shPos.z };
+    if (regionRT && regionRT.clamp) { regionRT.clamp(tmp); cut.shPos.x = tmp.x; cut.shPos.z = tmp.z; }
+    cut.shYaw = Math.atan2(player.pos.x - cut.shPos.x, player.pos.z - cut.shPos.z);
+    var sh = buildSeunghoon(1.35);
+    sh.group.position.copy(cut.shPos);
+    sh.group.rotation.y = cut.shYaw;
+    poseHumanoid(sh, { t: 0, walk: 0, walkPhase: 0 });
+    scene.add(sh.group);
+    cut.sh = sh;
+    if (b) {
+      b.yaw = cut.bossYaw;
+      if (b.spawnT < 0) b.spawnT = 0;
+    }
+  }
+
+  function startCamBlend() {
+    if (!camera) { camBlend = null; return; }
+    camBlend = { t: 0, dur: 0.65, pos: camera.position.clone(), look: cut.lastLook.clone() };
+  }
+
+  function endNarrationCutscene(instant) {
+    var was = cut.active;
+    if (cut.sh) {
+      if (cut.sh.group.parent) cut.sh.group.parent.remove(cut.sh.group);
+      W.disposeGroup(cut.sh.group);
+      cut.sh = null;
+    }
+    hideBossReveal();
+    if (el.hud) el.hud.classList.remove('cine');
+    if (el.narration) el.narration.classList.remove('cine');
+    if (el.regionBanner) el.regionBanner.classList.remove('cine');
+    if (player && player.group) player.group.visible = true;
+    cut.active = false; cut.id = null; cut.phase = null; cut.hasBoss = false; cut.bossRef = null;
+    cut.t = 0; cut.phaseT = 0;
+    if (instant) camBlend = null;
+    else if (was) startCamBlend();
+  }
+
+  function updateCutscene(dt) {
+    cut.t += dt; cut.phaseT += dt;
+    gameTime += dt;
+    if (cut.sh) {
+      poseHumanoid(cut.sh, { t: cut.t, walk: 0, walkPhase: 0, wave: cut.phase === 'seunghoon' });
+      cut.sh.group.position.y = Math.abs(Math.sin(cut.t * 2.4)) * 0.02;
+      cut.sh.group.rotation.y = cut.shYaw + Math.sin(cut.t * 1.3) * 0.1;
+    }
+    var b = cut.hasBoss ? cut.bossRef : null;
+    if (b && boss === b && b.alive) {
+      b.animT += dt;
+      if (b.spawnT > 0) {
+        b.spawnT = Math.max(0, b.spawnT - dt);
+        b.group.scale.setScalar(b.spawnT > 0 ? clamp(1 - b.spawnT / 0.4, 0.05, 1) : 1);
+      }
+      b.group.position.set(b.pos.x, b.def.kind === 'dong' ? 0.15 + Math.sin(b.animT * 2.2) * 0.12 : 0, b.pos.z);
+      b.group.rotation.y = b.yaw;
+      poseHumanoid(b.model, { t: b.animT, walk: 0, walkPhase: 0 });
+      animateBossExtras(b, dt);
+    } else if (b) {
+      cut.hasBoss = false; cut.bossRef = null;
+      if (cut.phase === 'boss') { hideBossReveal(); cut.phase = 'seunghoon'; cut.phaseT = 0; }
+    }
+    updateParticles(dt);
+    updateFx(dt);
+    if (regionRT && regionRT.update) regionRT.update(dt, gameTime);
+  }
+
+  var _cutP = new T.Vector3(), _cutL = new T.Vector3(), _cutP2 = new T.Vector3(), _cutL2 = new T.Vector3();
+  function shShotPos(outPos, outLook) {
+    var fx = Math.sin(cut.shYaw), fz = Math.cos(cut.shYaw);   /* 승훈 faces the player */
+    var sx = Math.cos(cut.shYaw), sz = -Math.sin(cut.shYaw);  /* his side */
+    var push = 1.04 - 0.04 * clamp(cut.t / 5, 0, 1);
+    var sway = Math.sin(cut.t * 0.55) * 0.14;
+    outPos.set(
+      cut.shPos.x + (fx * 5.4 + sx * (2.0 + sway)) * push,
+      1.92 + Math.sin(cut.t * 0.8) * 0.04,
+      cut.shPos.z + (fz * 5.4 + sz * (2.0 + sway)) * push
+    );
+    outLook.set(cut.shPos.x - sx * 0.12, 1.12, cut.shPos.z - sz * 0.12);
+  }
+  function bossShotPos(outPos, outLook) {
+    var fx = Math.sin(cut.bossYaw), fz = Math.cos(cut.bossYaw);
+    var sx = Math.cos(cut.bossYaw), sz = -Math.sin(cut.bossYaw);
+    var bs = cut.bossScale;
+    var u = clamp(cut.phaseT / 3.4, 0, 1);
+    var dist = (8.1 - 1.1 * u) * (bs / 1.75);
+    var sway = Math.sin(cut.phaseT * 0.6) * 0.25;
+    outPos.set(
+      cut.bossPos.x + fx * dist + sx * (dist * 0.28 + sway),
+      1.9 + bs * 0.2,
+      cut.bossPos.z + fz * dist + sz * (dist * 0.28 + sway)
+    );
+    outLook.set(cut.bossPos.x - sx * 0.55, bs * 1.22 + (cut.bossRef && cut.bossRef.def.kind === 'dong' ? 0.15 : 0), cut.bossPos.z - sz * 0.55);
+  }
+  function updateCutsceneCamera() {
+    shShotPos(_cutP, _cutL);
+    if (cut.phase === 'boss' && cut.hasBoss) {
+      bossShotPos(_cutP2, _cutL2);
+      var k = clamp(cut.phaseT / 0.95, 0, 1);
+      k = k * k * (3 - 2 * k);
+      _cutP.lerp(_cutP2, k);
+      _cutL.lerp(_cutL2, k);
+    }
+    camera.position.copy(_cutP);
+    camera.lookAt(_cutL);
+    cut.lastLook.copy(_cutL);
   }
 
   /* ============================= STATS / ITEMS ============================= */
@@ -412,33 +643,54 @@
     }
   }
 
-  /* ---------- class preview ---------- */
+  /* ---------- class / equipment preview ---------- */
   function ensurePreview() {
     if (pv.renderer) return;
     pv.renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
     pv.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    pv.renderer.setSize(108, 124, false);
     pv.renderer.domElement.style.display = 'block';
     pv.cam = new T.PerspectiveCamera(40, 108 / 124, 0.1, 60);
-    pv.cam.position.set(0, 1.35, 3.9); pv.cam.lookAt(0, 1.02, 0);
     pv.scene = new T.Scene();
     pv.scene.add(new T.HemisphereLight(0xfff0d0, 0x30244a, 1.15));
     var dl = new T.DirectionalLight(0xffffff, 1.25); dl.position.set(2, 4, 3); pv.scene.add(dl);
     var pl = new T.PointLight(0xb455ff, 0.9, 12); pl.position.set(-2, 1.5, 2); pv.scene.add(pl);
   }
-  function setPreviewClass(classId) {
+  function mountPreview(host, w, h, camPos, lookY) {
     ensurePreview();
-    var host = $('previewHost');
-    if (host) host.appendChild(pv.renderer.domElement);
+    if (host && pv.renderer.domElement.parentNode !== host) host.appendChild(pv.renderer.domElement);
+    pv.renderer.setSize(w, h, false);
+    pv.cam.aspect = w / h;
+    pv.cam.position.set(camPos[0], camPos[1], camPos[2]);
+    pv.cam.lookAt(0, lookY, 0);
+    pv.cam.updateProjectionMatrix();
+  }
+  function clearPreviewModel() {
     if (pv.model) { pv.scene.remove(pv.model.group); W.disposeGroup(pv.model.group); pv.model = null; }
+  }
+  function setPreviewClass(classId) {
+    mountPreview($('previewHost'), 108, 124, [0, 1.35, 3.9], 1.02);
+    clearPreviewModel();
     pv.model = buildPlayerModel(classId);
+    pv.model.group.rotation.y = -0.3;
     pv.scene.add(pv.model.group);
+    pv.mode = 'class';
+  }
+  function setPreviewEquipment() {
+    if (!S.classId || !DS.CLASSES[S.classId]) return;
+    var host = $('equipPreviewHost');
+    if (!host) return;
+    mountPreview(host, 156, 178, [0.55, 1.55, 4.5], 1.08);
+    clearPreviewModel();
+    pv.model = buildPlayerModel(S.classId, getEquipped('weapon'), getEquipped('armor'));
+    pv.model.group.rotation.y = 0.15;
+    pv.scene.add(pv.model.group);
+    pv.mode = 'equip';
   }
   function renderPreview(dt) {
     if (!pv.renderer || !pv.model) return;
     pv.t += dt;
     poseHumanoid(pv.model, { t: pv.t, walk: 0, walkPhase: 0 });
-    pv.model.group.rotation.y = -0.3 + Math.sin(pv.t * 1.1) * 0.35;
+    pv.model.group.rotation.y = (pv.mode === 'equip' ? 0.15 : -0.3) + Math.sin(pv.t * 1.1) * (pv.mode === 'equip' ? 0.55 : 0.35);
     pv.renderer.render(pv.scene, pv.cam);
   }
 
@@ -612,15 +864,46 @@
     if (p.cape) p.cape.rotation.x = 0.16 + walk * 0.45 + Math.sin(t * 5) * 0.05;
   }
 
-  function buildPlayerModel(classId) {
+  function buildPlayerModel(classId, weaponItem, armorItem) {
     var C = DS.CLASSES[classId];
+    var model;
     if (classId === 'warrior') {
-      return W.buildHumanoid({ scale: 1.02, headgear: 'helmet', weapon: 'sword', cape: true, pads: true, colors: C.colors });
+      model = W.buildHumanoid({ scale: 1.02, headgear: 'helmet', weapon: 'sword', cape: true, pads: true, colors: Object.assign({}, C.colors) });
+    } else if (classId === 'mage') {
+      model = W.buildHumanoid({ scale: 1.02, headgear: 'hat', weapon: 'staff', cape: true, colors: Object.assign({}, C.colors, { orb: 0x7fe6ff }), eyeGlow: 0x221144 });
+    } else {
+      model = W.buildHumanoid({ scale: 1.02, headgear: 'hood', weapon: 'bow', weaponHand: 'left', colors: Object.assign({}, C.colors) });
     }
-    if (classId === 'mage') {
-      return W.buildHumanoid({ scale: 1.02, headgear: 'hat', weapon: 'staff', cape: true, colors: Object.assign({}, C.colors, { orb: 0x7fe6ff }), eyeGlow: 0x221144 });
-    }
-    return W.buildHumanoid({ scale: 1.02, headgear: 'hood', weapon: 'bow', weaponHand: 'left', colors: C.colors });
+    if (weaponItem && weaponItem.slot === 'weapon') applyWeaponVisual(model, weaponItem);
+    if (armorItem && armorItem.slot === 'armor') applyArmorVisual(model, armorItem);
+    return model;
+  }
+  /* equipped weapon tint & glow grows with rarity/enhancement */
+  function applyWeaponVisual(model, it) {
+    if (!model.parts || !model.parts.weapon) return;
+    var tier = DS.tierOf(it), col = new T.Color(tier.color);
+    var glow = Math.min(0.9, 0.16 + 0.055 * (it.enh || 0) + (it.tier || 0) * 0.12);
+    model.parts.weapon.traverse(function (o) {
+      if (!o.isMesh || !o.material || !o.material.color) return;
+      if (o.material.emissive) {
+        o.material.color.lerp(col, 0.36);
+        o.material.emissive.copy(col).multiplyScalar(glow);
+      }
+    });
+  }
+  /* equipped armor adds a visible chestplate + shoulder guards in the armor's rarity color */
+  function applyArmorVisual(model, it) {
+    if (!model.parts || !model.parts.torso) return;
+    var tier = DS.tierOf(it);
+    var mat = new T.MeshLambertMaterial({ color: new T.Color(tier.color).getHex() });
+    mat.emissive.setHex(new T.Color(tier.color).multiplyScalar(Math.min(0.6, 0.14 + 0.05 * (it.enh || 0) + (it.tier || 0) * 0.1)).getHex());
+    var trim = new T.MeshLambertMaterial({ color: 0xf6e9c8 });
+    var torso = model.parts.torso;
+    torso.add(W.box(mat, 0.66, 0.44, 0.375, 0, 0.34, 0));
+    torso.add(W.box(trim, 0.68, 0.05, 0.39, 0, 0.1, 0));
+    torso.add(W.box(trim, 0.1, 0.44, 0.39, 0, 0.34, 0));
+    torso.add(W.mesh(W.G.sphere, mat, 0.3, 0.2, 0.32, -0.4, 0.6, 0));
+    torso.add(W.mesh(W.G.sphere, mat, 0.3, 0.2, 0.32, 0.4, 0.6, 0));
   }
 
   function setFlash(mats) { for (var i = 0; i < mats.length; i++) mats[i].emissive.setHex(0xffffff); }
@@ -1035,7 +1318,7 @@
     p.pos.set(sp.x, 0, sp.z); p.yaw = sp.yaw != null ? sp.yaw : Math.PI;
     p.group.position.copy(p.pos); p.group.rotation.y = p.yaw;
     p.model.body.rotation.x = 0; p.model.body.position.y = 0;
-    cam.yaw = 0; cam.pitch = 0.5; cam.dist = 9.8; camCine = null;
+    cam.yaw = 0; cam.pitch = 0.5; cam.dist = 9.8; camCine = null; camBlend = null;
     if (boss && boss.alive) {
       boss.hp = boss.maxHp; boss.phase = 1; boss.active = false; boss.introDone = false;
       boss.patternIdx = 0; boss.patternCd = 2.2; boss.dash = null; boss.lockT = 0; boss.transitionT = 0; boss.invuln = 0; boss.attackAnim = 0;
@@ -1874,6 +2157,7 @@
 
   /* ============================= REGION ============================= */
   function cleanupRegion() {
+    endNarrationCutscene(true);
     for (var i = 0; i < telegs.length; i++) { var g = telegs[i].g; if (g.parent) g.parent.remove(g); W.disposeGroup(g); }
     telegs = [];
     for (var j = 0; j < rings.length; j++) { var rm = rings[j].m; if (rm.parent) rm.parent.remove(rm); rm.material.dispose(); }
@@ -1887,6 +2171,7 @@
     el.bossBar.classList.add('hidden');
     el.warningBanner.classList.add('hidden');
     camCine = null;
+    camBlend = null;
   }
 
   function loadRegion(idx) {
@@ -1907,6 +2192,7 @@
     player.group.rotation.y = player.yaw;
     player.model.body.rotation.x = 0;
     cam.yaw = 0; cam.pitch = 0.5; cam.dist = 9.8; cam.shake = 0;
+    camCine = null; camBlend = null;
 
     for (var i = 0; i < Math.min(5, regionDef.spawnPoints.length); i++) {
       var pt = regionDef.spawnPoints[i];
@@ -1956,8 +2242,10 @@
   function updateQuest() { el.questText.textContent = questText(); }
 
   /* ============================= CAMERA ============================= */
+  var _camPos = new T.Vector3(), _camLook = new T.Vector3();
   function updateCamera(dt) {
     if (!player) return;
+    if (cut.active) { updateCutsceneCamera(); return; }
     if (camCine) {
       camCine.t += dt;
       var k = Math.min(1, camCine.t / camCine.dur);
@@ -1974,8 +2262,27 @@
     var pz = tz + Math.cos(cam.yaw) * cp * cam.dist;
     var py = Math.max(0.7, ty + sp * cam.dist);
     var sh = cam.shake * 0.5;
-    camera.position.set(px + (Math.random() - 0.5) * sh, py + (Math.random() - 0.5) * sh, pz + (Math.random() - 0.5) * sh);
-    camera.lookAt(tx, ty + 0.45, tz);
+    _camPos.set(px + (Math.random() - 0.5) * sh, py + (Math.random() - 0.5) * sh, pz + (Math.random() - 0.5) * sh);
+    _camLook.set(tx, ty + 0.45, tz);
+    if (camBlend) {
+      /* smooth hand-back from the cutscene camera to the normal chase camera */
+      camBlend.t += dt;
+      var bk = clamp(camBlend.t / camBlend.dur, 0, 1);
+      var be = bk * bk * (3 - 2 * bk);
+      _camPos.set(
+        camBlend.pos.x + (_camPos.x - camBlend.pos.x) * be,
+        camBlend.pos.y + (_camPos.y - camBlend.pos.y) * be,
+        camBlend.pos.z + (_camPos.z - camBlend.pos.z) * be
+      );
+      _camLook.set(
+        camBlend.look.x + (_camLook.x - camBlend.look.x) * be,
+        camBlend.look.y + (_camLook.y - camBlend.look.y) * be,
+        camBlend.look.z + (_camLook.z - camBlend.look.z) * be
+      );
+      if (bk >= 1) camBlend = null;
+    }
+    camera.position.copy(_camPos);
+    camera.lookAt(_camLook);
   }
 
   /* ============================= HUD ============================= */
@@ -2006,9 +2313,10 @@
   }
 
   /* ============================= MODALS ============================= */
-  function openModal(title, html, onClose) {
+  function openModal(title, html, onClose, cardCls) {
     el.modalTitle.textContent = title;
     el.modalBody.innerHTML = html;
+    el.modalCard.className = 'modal-card' + (cardCls ? ' ' + cardCls : '');
     el.modalBack.classList.remove('hidden');
     el.modalBody.scrollTop = 0;
     modalOpen = true; modalCloseCb = onClose || null;
@@ -2018,7 +2326,9 @@
   function closeModal() {
     if (!modalOpen) return;
     el.modalBack.classList.add('hidden');
+    el.modalCard.className = 'modal-card';
     modalOpen = false;
+    if (pv.mode === 'equip') pv.mode = null;
     if (mode === 'play' && !respawnOpen && !endingOpen) paused = false;
     var cb = modalCloseCb; modalCloseCb = null;
     if (cb) cb();
@@ -2033,6 +2343,7 @@
         closeModal(); break;
       }
       case 'inventory': renderInventoryModal(); break;
+      case 'equipTab': equipTab = btn.dataset.tab || 'all'; renderInventoryModal(); break;
       case 'map': renderMapModal(); break;
       case 'guide': openGuide(); break;
       case 'mute': toggleMute(); renderMenuModal(); break;
@@ -2054,7 +2365,6 @@
     var html = '<div class="menu-list">' +
       '<button class="menu-item" data-act="resume"><span class="mi-ico">▶️</span><div>계속하기</div></button>' +
       '<button class="menu-item" data-act="save"><span class="mi-ico">💾</span><div>저장하기<small>현재 진행 상황을 즉시 저장합니다 (자동 저장도 됩니다)</small></div></button>' +
-      '<button class="menu-item" data-act="inventory"><span class="mi-ico">🎒</span><div>장비 · 인벤토리<small>장착 · 비교 · 강화</small></div></button>' +
       '<button class="menu-item" data-act="map"><span class="mi-ico">🗺️</span><div>지역 이동<small>해금된 지역으로 순간이동</small></div></button>' +
       '<button class="menu-item" data-act="guide"><span class="mi-ico">😎</span><div>승훈에게 물어보기<small>세계관 · 조작법 · 보스 정보</small></div></button>' +
       '<button class="menu-item" data-act="mute"><span class="mi-ico">' + (m ? '🔇' : '🔊') + '</span><div>사운드: ' + (m ? '꺼짐' : '켜짐') + '</div></button>' +
@@ -2075,58 +2385,95 @@
     openModal('새 게임 시작', html);
   }
 
-  function renderInventoryModal() {
-    var w = getEquipped('weapon'), a = getEquipped('armor');
-    var html = '<div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--f-num);font-size:14px;color:var(--gold-hi);padding:0 2px"><span>🪙 ' + S.gold + ' 골드</span><span>💎 ' + S.stones + ' 강화석</span></div>';
-    html += '<div class="inv-section"><h4>장착 중인 장비</h4>';
-    if (w) html += itemCardHTML(w, true); else html += '<div class="empty-note">무기 없음</div>';
-    if (a) html += itemCardHTML(a, true); else html += '<div class="empty-note">방어구 없음</div>';
-    html += '</div>';
-    var list = S.inventory.filter(function (it) { return it.id !== S.equipped.weapon && it.id !== S.equipped.armor; });
-    list.sort(function (x, y) { return (y.tier * 100 + (y.enh || 0) * 10) - (x.tier * 100 + (x.enh || 0) * 10); });
-    html += '<div class="inv-section"><h4>가방 (' + list.length + ')</h4>';
-    if (list.length === 0) html += '<div class="empty-note">몬스터를 처치하면 장비가 떨어집니다!</div>';
-    list.forEach(function (it) { html += itemCardHTML(it, false); });
-    html += '</div>';
-    openModal('장비 · 인벤토리', html);
+  var equipTab = 'all';
+  function equipIcon(it) {
+    if (it.slot === 'weapon') { var C = DS.CLASSES[S.classId]; return C ? C.icon : '⚔️'; }
+    return '🛡️';
   }
-  function itemCardHTML(it, isEquipped) {
-    var tier = DS.tierOf(it), s = DS.itemStats(it);
-    var slotName = it.slot === 'weapon' ? '무기' : '방어구';
-    var statStr = it.slot === 'weapon' ? '공격력 <b>+' + s.atk + '</b>' : '방어력 <b>+' + s.def + '</b> · 체력 <b>+' + s.hp + '</b>';
-    var diffHtml = '';
-    if (!isEquipped) {
-      var cur = getEquipped(it.slot);
-      var d = '';
-      if (it.slot === 'weapon') {
-        var cs = cur ? DS.itemStats(cur).atk : 0, dd = s.atk - cs;
-        d = '공격력 ' + (dd >= 0 ? '<span class="up">▲' + dd + '</span>' : '<span class="down">▼' + (-dd) + '</span>');
-      } else {
-        var cs2 = cur ? DS.itemStats(cur) : { def: 0, hp: 0 };
-        var d1 = s.def - cs2.def, d2 = s.hp - cs2.hp;
-        d = '방어 ' + (d1 >= 0 ? '<span class="up">▲' + d1 + '</span>' : '<span class="down">▼' + (-d1) + '</span>') + ' · 체력 ' + (d2 >= 0 ? '<span class="up">▲' + d2 + '</span>' : '<span class="down">▼' + (-d2) + '</span>');
-      }
-      diffHtml = '<div class="ic-diff">장착 시(현재 대비): ' + d + '</div>';
+  function equipDeltaHTML(it) {
+    var cur = getEquipped(it.slot), s = DS.itemStats(it);
+    if (it.slot === 'weapon') {
+      var dd = s.atk - (cur ? DS.itemStats(cur).atk : 0);
+      return '<span class="' + (dd >= 0 ? 'up' : 'down') + '">' + (dd >= 0 ? '▲' + dd : '▼' + (-dd)) + '</span>';
     }
+    var cs = cur ? DS.itemStats(cur) : { def: 0, hp: 0 };
+    var d1 = s.def - cs.def, d2 = s.hp - cs.hp;
+    return '<span class="' + (d1 >= 0 ? 'up' : 'down') + '">방어' + (d1 >= 0 ? '▲' + d1 : '▼' + (-d1)) + '</span> <span class="' + (d2 >= 0 ? 'up' : 'down') + '">체력' + (d2 >= 0 ? '▲' + d2 : '▼' + (-d2)) + '</span>';
+  }
+  /* 1 weapon slot + 1 armor slot beside the character preview */
+  function mcSlotHTML(slot) {
+    var it = getEquipped(slot);
+    var label = slot === 'weapon' ? '무기' : '방어구';
+    if (!it) {
+      return '<div class="mc-slot-card empty">' +
+        '<div class="mc-slot-frame"><span class="ico" style="opacity:.45">＋</span><span class="lbl">' + label + '</span></div>' +
+        '<div class="mc-slot-info"><div class="mc-slot-empty">' + label + ' 슬롯 · 비어 있음</div><div class="mc-slot-hint">아래 가방의 ' + label + '을 탭하면 바로 장착!</div></div>' +
+        '</div>';
+    }
+    var tier = DS.tierOf(it), enh = it.enh || 0, s = DS.itemStats(it);
     var actions = '';
-    if (isEquipped) {
-      if ((it.enh || 0) >= DS.ENHANCE_MAX) {
-        actions += '<button class="btn small btn-ghost" disabled>✨ 최대 강화 (+' + DS.ENHANCE_MAX + ')</button>';
-      } else {
-        var cost = DS.enhanceCost(it), rate = DS.enhanceRate(it);
-        actions += '<button class="btn small btn-primary" data-act="enhance" data-slot="' + it.slot + '">✨ 강화 → +' + ((it.enh || 0) + 1) + '  (🪙' + cost.gold + ' 💎' + cost.stones + ' · ' + Math.round(rate * 100) + '%)</button>';
-      }
-      actions += '<button class="btn small btn-ghost" data-act="unequip" data-slot="' + it.slot + '">해제</button>';
+    if (enh >= DS.ENHANCE_MAX) {
+      actions += '<button class="mc-btn max" type="button" disabled>✨ 최대 강화 (+' + DS.ENHANCE_MAX + ')</button>';
     } else {
-      actions += '<button class="btn small btn-gold" data-act="equip" data-id="' + it.id + '">장착</button>';
-      actions += '<button class="btn small btn-ghost" data-act="discard" data-id="' + it.id + '">버리기</button>';
+      var cost = DS.enhanceCost(it), rate = DS.enhanceRate(it);
+      var canDo = S.gold >= cost.gold && S.stones >= cost.stones;
+      actions += '<button class="mc-btn enh' + (canDo ? '' : ' off') + '" type="button" data-act="enhance" data-slot="' + slot + '">✨ 강화 → +' + (enh + 1) + '<br><small>🪙' + cost.gold + ' · 💎' + cost.stones + ' · ' + Math.round(rate * 100) + '%</small></button>';
     }
-    return '<div class="item-card" style="--tc:' + tier.color + '">' +
-      '<div class="ic-top"><span class="ic-name">' + it.name + '</span><span class="ic-tier">' + tier.name + '</span>' +
-      ((it.enh || 0) > 0 ? '<span class="ic-enh">+' + it.enh + '</span>' : '') +
-      '<span style="margin-left:auto;font-size:10.5px;color:var(--mute)">' + slotName + '</span></div>' +
-      '<div class="ic-stats">' + statStr + '</div>' + diffHtml +
-      '<div class="ic-actions">' + actions + '</div></div>';
+    actions += '<button class="mc-btn unequip" type="button" data-act="unequip" data-slot="' + slot + '">해제</button>';
+    return '<div class="mc-slot-card filled" style="--tc:' + tier.color + '">' +
+      '<div class="mc-slot-frame"><span class="ico">' + equipIcon(it) + '</span><span class="lbl">' + label + '</span></div>' +
+      '<div class="mc-slot-info">' +
+      '<div class="mc-slot-name">' + it.name + '<span class="mc-tier">' + tier.name + '</span>' + (enh > 0 ? '<span class="enh">+' + enh + '</span>' : '') + '</div>' +
+      '<div class="mc-slot-stats">' + (slot === 'weapon' ? '공격력 <b>+' + s.atk + '</b>' : '방어력 <b>+' + s.def + '</b> · 체력 <b>+' + s.hp + '</b>') + '</div>' +
+      '<div class="mc-slot-actions">' + actions + '</div>' +
+      '</div></div>';
+  }
+  function mcTileHTML(it) {
+    var tier = DS.tierOf(it), enh = it.enh || 0, s = DS.itemStats(it);
+    var statTxt = it.slot === 'weapon' ? '공격 +' + s.atk : '방어 +' + s.def + ' · 체력 +' + s.hp;
+    return '<div class="mc-tile" role="button" tabindex="0" data-act="equip" data-id="' + it.id + '" style="--tc:' + tier.color + '" aria-label="' + it.name + ' 장착">' +
+      '<span class="t-slot">' + (it.slot === 'weapon' ? '무기' : '방어구') + '</span>' +
+      (enh > 0 ? '<span class="t-enh">+' + enh + '</span>' : '') +
+      '<span class="t-ico">' + equipIcon(it) + '</span>' +
+      '<span class="t-name">' + it.name + '</span>' +
+      '<span class="t-stat">' + statTxt + '</span>' +
+      '<span class="t-diff">' + equipDeltaHTML(it) + '</span>' +
+      '<button class="t-del" type="button" data-act="discard" data-id="' + it.id + '" aria-label="' + it.name + ' 버리기">🗑</button>' +
+      '</div>';
+  }
+  function renderInventoryModal() {
+    var keepScroll = modalOpen ? el.modalBody.scrollTop : 0;
+    var st = totalStats();
+    var C = DS.CLASSES[S.classId] || { icon: '⚔️', name: '' };
+    var list = S.inventory.filter(function (it) { return it.id !== S.equipped.weapon && it.id !== S.equipped.armor; });
+    list.sort(function (x, y) {
+      if (x.slot !== y.slot) return x.slot === 'weapon' ? -1 : 1;
+      return ((y.tier || 0) * 100 + (y.enh || 0) * 10) - ((x.tier || 0) * 100 + (x.enh || 0) * 10);
+    });
+    var wCnt = 0, aCnt = 0;
+    list.forEach(function (it) { if (it.slot === 'weapon') wCnt++; else aCnt++; });
+    if (equipTab === 'weapon' || equipTab === 'armor') list = list.filter(function (it) { return it.slot === equipTab; });
+    var emptyTxt = equipTab === 'weapon' ? '무기가 없습니다 — 몬스터를 처치하면 장비가 떨어집니다!' : (equipTab === 'armor' ? '방어구가 없습니다 — 몬스터를 처치하면 장비가 떨어집니다!' : '가방이 비었습니다 — 몬스터를 처치하면 장비가 떨어집니다!');
+    var html = '<div class="mc-top">' +
+      '<div class="mc-preview-card"><div class="mc-card-label">CHARACTER</div>' +
+      '<div id="equipPreviewHost" class="mc-preview-host"></div>' +
+      '<div class="mc-class-line">' + C.icon + ' ' + C.name + ' · Lv.' + S.level + '</div>' +
+      '<div class="mc-stat-line"><span>공격 <b>' + st.atk + '</b></span><span>방어 <b>' + Math.round(st.def) + '</b></span><span>체력 <b>' + st.maxHp + '</b></span></div>' +
+      '</div>' +
+      '<div class="mc-slots"><div class="mc-card-label left">EQUIPPED · 1 WEAPON + 1 ARMOR</div>' +
+      mcSlotHTML('weapon') + mcSlotHTML('armor') +
+      '</div></div>' +
+      '<div class="mc-inv-head"><span class="ttl">🎒 가방</span><span class="cnt">🪙 ' + S.gold + ' · 💎 ' + S.stones + '</span></div>' +
+      '<div class="mc-tabs">' +
+      '<button class="mc-tab' + (equipTab === 'all' ? ' on' : '') + '" type="button" data-act="equipTab" data-tab="all">전체 ' + (wCnt + aCnt) + '</button>' +
+      '<button class="mc-tab' + (equipTab === 'weapon' ? ' on' : '') + '" type="button" data-act="equipTab" data-tab="weapon">⚔️ 무기 ' + wCnt + '</button>' +
+      '<button class="mc-tab' + (equipTab === 'armor' ? ' on' : '') + '" type="button" data-act="equipTab" data-tab="armor">🛡️ 방어구 ' + aCnt + '</button>' +
+      '</div>' +
+      '<div class="mc-grid">' + (list.length ? list.map(mcTileHTML).join('') : '<div class="empty-note" style="grid-column:1/-1">' + emptyTxt + '</div>') + '</div>' +
+      '<div style="font-size:11px;color:#8f86a8;line-height:1.4;text-align:center">아이템을 탭하면 해당 슬롯에 바로 장착 · 모서리 🗑 으로 버리기</div>';
+    openModal('장비', html, null, 'mc');
+    setPreviewEquipment();
+    el.modalBody.scrollTop = keepScroll;
   }
   function equipItem(id) {
     var it = getItem(id); if (!it) return;
@@ -2145,6 +2492,7 @@
     renderInventoryModal();
   }
   function discardItem(id) {
+    if (id === S.equipped.weapon || id === S.equipped.armor) return;
     for (var i = 0; i < S.inventory.length; i++) {
       if (S.inventory[i].id === id) { S.inventory.splice(i, 1); break; }
     }
@@ -2192,10 +2540,10 @@
   }
 
   function guideText(key) {
-    if (key === 'world') return '세마고등학교 한복판에 차원 균열이 열렸어!\n\n범인은 과거 세마고에서 롱패딩을 빼앗긴 뒤 세마 학생들을 원망하게 된 선배 — "닥터 동".\n\n그는 모든 학생을 지워버리고 자신만의 세계 "동현월드"를 만들려고 해.\n\n운동장 → 교무실 → 교장실 → 2학년 2반 순서로 보스를 쓰러뜨리고 닥터 동을 막아내자!';
+    if (key === 'world') return '세마고등학교 한복판에 차원 균열이 열렸어!\n\n범인은 과거 세마고에서 패딩을 빼앗긴 뒤 세마 학생들을 원망하게 된 선배 — "닥터 동".\n\n그는 모든 학생을 지워버리고 자신만의 세계 "동현월드"를 만들려고 해.\n\n운동장 → 교무실 → 교장실 → 2학년 2반 순서로 보스를 쓰러뜨리고 닥터 동을 막아내자!';
     if (key === 'class') return '⚔️ 전사 — 체력 최강, 근접 대검. 방패 돌진·회오리 베기·투지의 함성.\n\n🔮 마법사 — 원거리 마력탄, 광역 마법. 운석 낙하·서리 폭발·비전 방벽.\n\n🏹 궁수 — 빠른 원거리 연사, 치명타↑. 멀티샷·관통 사격·회피 기동.\n\n기본 공격은 자동으로 나가니까 원하는 스타일로 골라!';
-    if (key === 'control') return '🕹️ 왼쪽 화면 드래그 = 이동 (조이스틱)\n👊 오른쪽 버튼 = 공격 / 스킬 3개 / 회피 / 자동 토글\n📷 빈 화면 드래그 = 카메라 회전\n\n스킬 버튼의 검은 원이 쿨타임! MP가 부족하면 회색이 돼.\n\n회피(구르기)는 잠깐 무적이야. 보스의 빨간 장판이 터지는 순간 굴러서 통과해봐!';
-    if (key === 'quest') return '📜 현재 목표\n' + questText() + '\n\n보스를 쓰러뜨리면 다음 지역이 해금돼!\n\n몬스터를 잡아 경험치·골드·강화석·장비를 모으고, ☰ 메뉴 → 장비 · 인벤토리에서 장비를 강화해 몸을 키워둬. 쓰러져도 페널티는 없으니까 걱정 마!';
+    if (key === 'control') return '🕹️ 왼쪽 화면 드래그 = 이동 (조이스틱)\n👊 오른쪽 버튼 = 공격 / 스킬 3개 / 회피 / 자동 토글\n📷 빈 화면 드래그 = 카메라 회전\n🎒 상단 장비 버튼 = 무기 1개 · 방어구 1개 장착·강화\n\n스킬 버튼의 검은 원이 쿨타임! MP가 부족하면 회색이 돼.\n\n회피(구르기)는 잠깐 무적이야. 보스의 빨간 장판이 터지는 순간 굴러서 통과해봐!';
+    if (key === 'quest') return '📜 현재 목표\n' + questText() + '\n\n보스를 쓰러뜨리면 다음 지역이 해금돼!\n\n몬스터를 잡아 경험치·골드·강화석·장비를 모으고, 🎒 장비 버튼에서 장비를 강화해 몸을 키워둬. 쓰러져도 페널티는 없으니까 걱정 마!';
     if (key === 'boss') return '👑 4인의 보스\n\n🏟️ 축구왕 김민규 — 강력 슛 연발(구체 탄), 돌진 태클(직선 장판), 메테오 발리(원형 장판 다수).\n\n🏢 2학년 학년부장 — 자 폭풍(부채꼴 장판), 방과후 지도(원형 장판), 훑는 눈빛 레이저(연속 직선), 야근 망령 소환.\n\n👑 세마고등학교장 — 황금 기둥(원형 다수), 전교생 집합(광역 충격파 — 구르기로 통과!), 황금 드론 소환.\n\n🌌 닥터 동 — 2페이즈! 패딩 분신탄, 공허의 파동(퍼지는 링 — 구르기로 통과), 동현월드 붕괴(운석 폭격).\n\n빨간 장판이 뜨면 = 곧 때린다! 밖으로 뛰거나 회피로 무적 통과!';
     if (key === 'region') {
       var un = S.unlocked.map(function (i) { return '✅ ' + (i + 1) + '지역 ' + DS.REGIONS[i].name; }).join('\n');
@@ -2229,7 +2577,7 @@
       '<div class="tut-cell"><b>👊 자동 공격</b><span>자동이 켜져 있으면 가까운 적을 알아서 공격해. \'자동\' 버튼으로 끌 수 있어.</span></div>' +
       '<div class="tut-cell"><b>✨ 스킬 3개</b><span>오른쪽 버튼으로 발동! 검은 원형 게이지가 쿨타임이야.</span></div>' +
       '<div class="tut-cell"><b>💨 회피</b><span>구르는 순간 잠깐 무적! 빨간 장판이 터질 때 써!</span></div>' +
-      '<div class="tut-cell"><b>🎒 장비 · 강화</b><span>☰ 메뉴에서 장비 장착·비교·강화. 몬스터가 골드와 강화석을 줘.</span></div>' +
+      '<div class="tut-cell"><b>🎒 장비 · 강화</b><span>화면 위 🎒 장비 버튼에서 무기 1개·방어구 1개 장착·비교·강화. 몬스터가 골드와 강화석을 줘.</span></div>' +
       '<div class="tut-cell"><b>😎 승훈이</b><span>언제든 💬 버튼으로 세계관·보스 정보를 물어봐!</span></div>' +
       '</div>' +
       '<button class="btn btn-gold big" data-act="tutorialDone">모험 시작!</button>';
@@ -2402,7 +2750,7 @@
       var lines = [
         '동현월드의 거대한 균열이 서서히 닫혀간다...',
         '차가운 보라빛 대신, 따뜻한 노을이 세마고등학교에 다시 내려온다.',
-        '닥터 동은 낡은 롱패딩의 그림자와 함께 사라졌다.',
+        '닥터 동은 낡은 패딩의 그림자와 함께 사라졌다.',
         '세마고 학생들의 웃음소리가 운동장에 다시 울려 퍼진다.'
       ];
       el.endingLines.innerHTML = lines.map(function (t, i) { return '<p style="animation-delay:' + (0.25 + i * 0.55) + 's">' + t + '</p>'; }).join('');
@@ -2463,6 +2811,7 @@
     el.btnClassConfirm.addEventListener('click', function () { A.sfx('ui'); startNewGame(selectedClass); });
 
     el.btnMenu.addEventListener('click', function () { if (mode === 'play' && !player.dead) renderMenuModal(); });
+    el.btnEquip.addEventListener('click', function () { if (mode === 'play' && !player.dead) { renderInventoryModal(); A.sfx('ui2'); } });
     el.btnGuide.addEventListener('click', function () { if (mode === 'play' && !player.dead) openGuide(); });
     el.btnMap.addEventListener('click', function () { if (mode === 'play' && !player.dead) renderMapModal(); });
 
@@ -2531,7 +2880,7 @@
     });
     el.gl.addEventListener('pointermove', function (e) {
       if (e.pointerId !== drag.id) return;
-      if (camCine) return;
+      if (camCine || cut.active) return;
       var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.x = e.clientX; drag.y = e.clientY;
       cam.yaw -= dx * 0.0062;
@@ -2601,19 +2950,24 @@
     var dt = raw * timeScale;
     if (slowmoT > 0) { slowmoT -= raw; if (slowmoT <= 0) timeScale = 1; }
     if (!paused) {
-      gameTime += dt;
-      S.playTime += raw;
-      updateTimers(dt);
-      updateTele(dt);
-      updateRings(dt);
-      updateProjectiles(dt);
-      updateParticles(dt);
-      updateFx(dt);
-      updatePlayer(dt);
-      updateEnemies(dt);
-      updateBoss(dt);
-      if (regionRT && regionRT.update) regionRT.update(dt, gameTime);
-      updateRespawns(dt);
+      if (cut.active) {
+        /* narration cutscene: the world holds its pose while the cinematic camera stages 승훈 → boss */
+        updateCutscene(raw);
+      } else {
+        gameTime += dt;
+        S.playTime += raw;
+        updateTimers(dt);
+        updateTele(dt);
+        updateRings(dt);
+        updateProjectiles(dt);
+        updateParticles(dt);
+        updateFx(dt);
+        updatePlayer(dt);
+        updateEnemies(dt);
+        updateBoss(dt);
+        if (regionRT && regionRT.update) regionRT.update(dt, gameTime);
+        updateRespawns(dt);
+      }
       if (player.dead && !respawnOpen && !modalOpen && player.deathT > 0.9) showRespawnModal();
     }
     narrTick();
@@ -2621,6 +2975,7 @@
     camera.updateMatrixWorld();
     updateDamageNumbers(raw);
     updateHUD();
+    if (pv.mode === 'equip' && modalOpen) renderPreview(raw);
     renderer.render(scene, camera);
   }
 
@@ -2644,6 +2999,17 @@
     setCam: function (yaw, pitch, d) { if (yaw != null) cam.yaw = yaw; if (pitch != null) cam.pitch = pitch; if (d != null) cam.dist = d; },
     setAuto: function (v) { autoAttack = !!v; updateAutoBtn(); },
     openModal: function () { return modalOpen; },
+    cut: function () {
+      return {
+        active: cut.active, id: cut.id, phase: cut.phase, hasBoss: cut.hasBoss, sh: !!cut.sh,
+        banner: !!(el.bossReveal && !el.bossReveal.classList.contains('hidden') && !el.bossReveal.classList.contains('out')),
+        bannerName: el.bossRevealName ? el.bossRevealName.textContent : '',
+        bannerTitle: el.bossRevealTitle ? el.bossRevealTitle.textContent : '',
+        blend: !!camBlend
+      };
+    },
+    equipTab: function () { return equipTab; },
+    preview: function () { return { mode: pv.mode, model: !!pv.model, renderer: !!pv.renderer }; },
     world: function () { return worldGroup; },
     cam3: function () { return camera; },
     narr: function () { return { active: narrState.id, pending: narrPending.slice(), seen: narrSeen.slice(), hold: narrHold, thenEnding: narrThenEnding, typing: narrState.typing }; },
