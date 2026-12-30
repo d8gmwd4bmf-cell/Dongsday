@@ -194,6 +194,7 @@
       if (gr) { S.inventory = Array.isArray(gr.inventory) ? gr.inventory : []; S.equipped = gr.equipped || { weapon: null, armor: null }; }
       normalizeGear(gr);
       S.muted = me.muted != null ? !!me.muted : muted;
+      if (A && A.setMuted) A.setMuted(S.muted);
       S.tutorialSeen = me.tutorialSeen != null ? !!me.tutorialSeen : tut;
       S.endingSeen = !!me.endingSeen;
       return true;
@@ -3145,6 +3146,7 @@
     var muted = A.isMuted() || S.muted;
     S = freshState();
     S.classId = classId; S.muted = muted; S.startedAt = Date.now();
+    if (A && A.setMuted) A.setMuted(S.muted);
     var w = { id: 'starter_w', slot: 'weapon', name: '연습용 목검', tier: 0, enh: 0, reg: 0, atk: 8 };
     var a = { id: 'starter_a', slot: 'armor', name: '세마 교복 상반신', tier: 0, enh: 0, reg: 0, def: 4, hp: 26 };
     S.inventory = [w, a];
@@ -3206,6 +3208,7 @@
     var muted = A.isMuted() || S.muted;
     var tut = S.tutorialSeen;
     S = freshState(); S.muted = muted; S.tutorialSeen = tut;
+    if (A && A.setMuted) A.setMuted(S.muted);
     showTitle();
   }
 
@@ -3270,14 +3273,14 @@
 
   /* ============================= EVENTS ============================= */
   function wireEvents() {
-    /* unlock audio on first gesture */
+    /* unlock audio on any user gesture — stays attached so returning from background (iOS 'interrupted') re-unlocks on next touch */
     var unlockHandler = function () {
+      if (A.isRunning && A.isRunning()) return;
       A.unlock();
-      document.removeEventListener('pointerdown', unlockHandler, true);
-      document.removeEventListener('keydown', unlockHandler, true);
     };
-    document.addEventListener('pointerdown', unlockHandler, true);
-    document.addEventListener('keydown', unlockHandler, true);
+    ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'].forEach(function (evt) {
+      document.addEventListener(evt, unlockHandler, { capture: true, passive: true });
+    });
 
     el.btnStart.addEventListener('click', function () { A.sfx('ui'); if (hasSave()) confirmNewRunModal(); else goClassSelect(); });
     el.btnContinue.addEventListener('click', function () { A.sfx('ui'); continueGame(); });
@@ -3540,6 +3543,10 @@
     }
     wireEvents();
     loadNarrSeen();
+    try {
+      var me0 = JSON.parse(localStorage.getItem('ds_meta') || 'null');
+      if (me0 && me0.muted && A && A.setMuted) A.setMuted(true);
+    } catch (e) {}
     updateAutoBtn();
     refreshTitle();
     showTitle();

@@ -38,6 +38,36 @@ DS.Audio = (function () {
     return ctx;
   }
 
+  /* iOS WebKit uses 'interrupted' as well as 'suspended' when audio is locked / backgrounded */
+  function resumeIfNeeded(c) {
+    if (!c) return;
+    if (c.state !== 'running' && c.state !== 'closed') {
+      try {
+        var p = c.resume();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch (e) {}
+    }
+  }
+
+  /* 1-sample silent buffer: strict iOS WebViews only mark audio unlocked after a real buffer source starts */
+  function playSilent(c) {
+    if (!c) return;
+    try {
+      var sb = c.createBuffer(1, 1, c.sampleRate || 44100);
+      var ss = c.createBufferSource();
+      ss.buffer = sb;
+      ss.connect(c.destination);
+      ss.start(0);
+    } catch (e) {}
+  }
+
+  function startScheduler(c) {
+    if (!c || !curTrack) return;
+    if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+    stepIdx = 0; barIdx = -1; nextStepTime = c.currentTime + 0.08;
+    schedTimer = setInterval(tick, 40);
+  }
+
   function tone(dest, type, freq, t, dur, vol, o) {
     o = o || {};
     var osc = ctx.createOscillator(); osc.type = type;
@@ -187,8 +217,9 @@ DS.Audio = (function () {
 
   function tick() {
     if (!ctx || !curTrack) return;
-    if (ctx.state !== 'running') { nextStepTime = ctx.currentTime + 0.05; return; }
+    if (ctx.state !== 'running') { resumeIfNeeded(ctx); nextStepTime = ctx.currentTime + 0.05; return; }
     if (muted) { nextStepTime = ctx.currentTime + 0.05; return; }
+    if (nextStepTime < ctx.currentTime - 0.5) nextStepTime = ctx.currentTime + 0.05;
     var stepDur = 60 / curTrack.bpm / 4;
     var guard = 0;
     while (nextStepTime < ctx.currentTime + 0.16 && guard < 24) {
@@ -206,15 +237,17 @@ DS.Audio = (function () {
   }
 
   function playBgm(id) {
-    if (id === curId && schedTimer) return;
+    if (id === curId && schedTimer) {
+      if (ctx) resumeIfNeeded(ctx);
+      return;
+    }
     curId = id;
     curTrack = TRACKS[id] || null;
     if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
     if (!curTrack) { curTrack = null; return; }
     if (!ensure()) return;
-    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
-    stepIdx = 0; barIdx = -1; nextStepTime = ctx.currentTime + 0.08;
-    schedTimer = setInterval(tick, 40);
+    resumeIfNeeded(ctx);
+    startScheduler(ctx);
   }
 
   function stopBgm() {
@@ -225,7 +258,7 @@ DS.Audio = (function () {
   function sfx(name) {
     if (muted) return;
     if (!ensure()) return;
-    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+    resumeIfNeeded(ctx);
     if (ctx.state !== 'running') return;
     var t = ctx.currentTime + 0.006;
     var d = sfxBus;
@@ -284,8 +317,30 @@ DS.Audio = (function () {
     unlocked = true;
     var c = ensure();
     if (!c) return;
-    if (c.state === 'suspended') { try { c.resume(); } catch (e) {} }
-    if (curId && !schedTimer) playBgm(curId);
+    resumeIfNeeded(c);
+    playSilent(c);
+    if (curId && !schedTimer) {
+      curTrack = TRACKS[curId] || curTrack;
+      if (curTrack) startScheduler(c);
+    }
+  }
+
+  /* Returning from background / bfcache: iOS AudioContext may be 'interrupted' — resume it */
+  function onPageVisible() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (!ctx) return;
+    resumeIfNeeded(ctx);
+    if (curId && !schedTimer) {
+      curTrack = TRACKS[curId] || curTrack;
+      if (curTrack) startScheduler(ctx);
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onPageVisible);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pageshow', onPageVisible);
+    window.addEventListener('focus', onPageVisible);
   }
 
   function setMuted(m) {
@@ -297,6 +352,7 @@ DS.Audio = (function () {
   return {
     unlock: unlock, playBgm: playBgm, stopBgm: stopBgm, sfx: sfx,
     setMuted: setMuted, isMuted: isMuted,
-    isUnlocked: function () { return unlocked; }
+    isUnlocked: function () { return unlocked; },
+    isRunning: function () { return !!ctx && ctx.state === 'running'; }
   };
 })();
