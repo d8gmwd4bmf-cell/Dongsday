@@ -1074,7 +1074,7 @@ DS.W = (function () {
       bgm: 'field', bossBgm: 'boss1', fog: 0xff9a6a, fogNear: 40, fogFar: 150, bg: 0x1a1038,
       spawn: { x: 0, z: 15, yaw: Math.PI }, bossSpawn: { x: 0, z: -11 },
       build: buildField,
-      boss: { kind: 'kim', name: '축구왕 김민규', title: '운동장의 폭군', hp: 980, atk: 22, speed: 3.4, radius: 1.5, exp: 220, gold: [220, 320], stones: [5, 8] },
+      boss: { kind: 'kim', name: '축구왕 김민규', title: '운동장의 폭군', hp: 2450, atk: 22, speed: 3.4, radius: 1.5, exp: 220, gold: [220, 320], stones: [5, 8] },
       mobs: [
         { name: '잔디 슬라임', style: 'blob', colors: { primary: 0x6bd44a, eyes: 0xfff8b0 }, hp: 72, atk: 11, speed: 3.1, radius: 0.85, range: 2.0, atkCd: 2.2, exp: 20, scale: 1.0 },
         { name: '체육복 망령', style: 'humanoid', headgear: 'none', colors: { primary: 0xd85a4a, secondary: 0x2a2a3a, pants: 0x23233a, shoes: 0x14141e, skin: 0xb9c4d6, hair: 0x1c1c24, eyes: 0x7dff9a }, eyeGlow: 0x2a7a3a, hp: 88, atk: 13, speed: 3.8, radius: 0.8, range: 2.3, atkCd: 2.0, exp: 24, scale: 1.15 }
@@ -1089,7 +1089,7 @@ DS.W = (function () {
       bgm: 'office', bossBgm: 'boss2', fog: 0x2a1230, fogNear: 26, fogFar: 82, bg: 0x0c0614,
       spawn: { x: 0, z: 11, yaw: Math.PI }, bossSpawn: { x: 0, z: -8 },
       build: buildOffice,
-      boss: { kind: 'head', name: '2학년 학년부장', title: '적발의 지배자', hp: 1550, atk: 30, speed: 3.6, radius: 1.5, exp: 380, gold: [420, 560], stones: [9, 13] },
+      boss: { kind: 'head', name: '2학년 학년부장', title: '적발의 지배자', hp: 3875, atk: 30, speed: 3.6, radius: 1.5, exp: 380, gold: [420, 560], stones: [9, 13] },
       mobs: [
         { name: '서류 괴물', style: 'blob', colors: { primary: 0xe8e2d0, eyes: 0xff4d5e }, hp: 130, atk: 19, speed: 3.2, radius: 0.9, range: 2.0, atkCd: 2.1, exp: 32, scale: 1.05 },
         { name: '야근 망령', style: 'humanoid', headgear: 'glass', colors: { primary: 0x3a3a52, secondary: 0x1c1c2c, pants: 0x222234, shoes: 0x101018, skin: 0xa8b4c8, hair: 0x16161e, eyes: 0xff5a6a }, eyeGlow: 0x6a1020, hp: 150, atk: 23, speed: 4.0, radius: 0.8, range: 2.4, atkCd: 2.0, exp: 38, scale: 1.15 }
@@ -1104,7 +1104,7 @@ DS.W = (function () {
       bgm: 'royal', bossBgm: 'boss3', fog: 0x2c1418, fogNear: 24, fogFar: 68, bg: 0x0e0712,
       spawn: { x: 0, z: 11, yaw: Math.PI }, bossSpawn: { x: 0, z: -8 },
       build: buildPrincipal,
-      boss: { kind: 'principal', name: '세마고등학교장', title: '황금의 권좌', hp: 2300, atk: 40, speed: 3.2, radius: 1.7, exp: 620, gold: [700, 900], stones: [14, 19] },
+      boss: { kind: 'principal', name: '세마고등학교장', title: '황금의 권좌', hp: 5750, atk: 40, speed: 3.2, radius: 1.7, exp: 620, gold: [700, 900], stones: [14, 19] },
       mobs: [
         { name: '황금 흉상', style: 'crystal', colors: { primary: 0xe0b84a, glow: 0x6a4a10 }, hp: 210, atk: 27, speed: 3.3, radius: 0.95, range: 2.1, atkCd: 2.1, exp: 46, scale: 1.0 },
         { name: '교장실 경비', style: 'humanoid', headgear: 'helmet', colors: { primary: 0x8a7430, secondary: 0x3a2c14, pants: 0x2a2214, shoes: 0x16120a, skin: 0xc8b8a0, hair: 0x2a2218, eyes: 0xffe066 }, eyeGlow: 0x7a5a10, hp: 250, atk: 33, speed: 3.6, radius: 0.85, range: 2.5, atkCd: 2.0, exp: 54, scale: 1.2, weapon: 'sword', weaponColor: 0xffd35a }
@@ -1119,7 +1119,7 @@ DS.W = (function () {
       bgm: 'cosmic', bossBgm: 'boss4', fog: 0x160a2c, fogNear: 28, fogFar: 86, bg: 0x05020f,
       spawn: { x: 0, z: 12, yaw: Math.PI }, bossSpawn: { x: 0, z: -7 },
       build: buildClassroom,
-      boss: { kind: 'dong', name: '닥터 동', title: '동현월드의 지배자', hp: 3700, atk: 48, speed: 3.8, radius: 1.7, exp: 1000, gold: [1200, 1600], stones: [24, 30] },
+      boss: { kind: 'dong', name: '닥터 동', title: '동현월드의 지배자', hp: 9250, atk: 48, speed: 3.8, radius: 1.7, exp: 1000, gold: [1200, 1600], stones: [24, 30] },
       mobs: [
         { name: '균열 파편', style: 'crystal', colors: { primary: 0x9d4dff, glow: 0x5a1ba8 }, hp: 280, atk: 35, speed: 3.6, radius: 1.0, range: 2.2, atkCd: 2.0, exp: 60, scale: 1.0 },
         { name: '동현 신도', style: 'humanoid', headgear: 'hood', colors: { primary: 0x4a2f8a, secondary: 0x1c1038, pants: 0x1a1030, shoes: 0x0c0818, skin: 0xb8b0d8, hair: 0x18122a, eyes: 0xc79bff }, eyeGlow: 0x7a2cff, hp: 320, atk: 42, speed: 3.9, radius: 0.85, range: 2.5, atkCd: 2.0, exp: 70, scale: 1.2, weapon: 'staff', weaponColor: 0x5a3a9a, orbColor: 0xc17bff }

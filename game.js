@@ -84,9 +84,11 @@
     it.slot = slot;
     if (!it.id) it.id = 'it' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     if (!it.name) it.name = slot === 'weapon' ? '낡은 무기' : '낡은 방어구';
-    it.tier = clamp(parseInt(it.tier, 10) || 0, 0, 3);
+    it.tier = clamp(parseInt(it.tier, 10) || 0, 0, 4);
     it.enh = clamp(parseInt(it.enh, 10) || 0, 0, DS.ENHANCE_MAX);
     it.reg = Math.max(0, parseInt(it.reg, 10) || 0);
+    if (!it.rarity) it.rarity = DS.tierOf(it).name;
+    if (it.tier === 4 && !it.bossOnly) it.bossOnly = 'drdong';
     if (slot === 'weapon') {
       it.atk = Math.max(1, Math.round(Number(it.atk) || 8)); delete it.def; delete it.hp;
     } else {
@@ -375,7 +377,7 @@
         dirX = dfx / dl; dirZ = dfz / dl;
         cut.bossYaw = Math.atan2(player.pos.x - b.pos.x, player.pos.z - b.pos.z);
       }
-      cut.bossScale = b.def.kind === 'principal' ? 1.95 : (b.def.kind === 'dong' ? 2.05 : 1.75);
+      cut.bossScale = b.baseScale || (b.def.kind === 'principal' ? 1.95 : (b.def.kind === 'dong' ? 2.05 : 1.75));
     } else {
       var df = facingDir(player.yaw); dirX = df.x; dirZ = df.z;
     }
@@ -442,7 +444,7 @@
       b.animT += dt;
       if (b.spawnT > 0) {
         b.spawnT = Math.max(0, b.spawnT - dt);
-        b.group.scale.setScalar(b.spawnT > 0 ? clamp(1 - b.spawnT / 0.4, 0.05, 1) : 1);
+        b.group.scale.setScalar(b.baseScale * (b.spawnT > 0 ? clamp(1 - b.spawnT / 0.4, 0.05, 1) : 1));
       }
       b.group.position.set(b.pos.x, b.def.kind === 'dong' ? 0.15 + Math.sin(b.animT * 2.2) * 0.12 : 0, b.pos.z);
       b.group.rotation.y = b.yaw;
@@ -476,16 +478,22 @@
     var fx = Math.sin(cut.bossYaw), fz = Math.cos(cut.bossYaw);
     var sx = Math.cos(cut.bossYaw), sz = -Math.sin(cut.bossYaw);
     var bs = cut.bossScale;
+    var kind = (cut.bossRef && cut.bossRef.def) ? cut.bossRef.def.kind : '';
     var u = clamp(cut.phaseT / (cut.enc ? 9 : 3.4), 0, 1);
     var sway, dist, side, lookSide, lookY;
     if (cut.enc) {
-      /* boss encounter hero shot: close, face-on, slow continuous push-in (boss is ~2.2 units tall) */
-      dist = 6.0 - 1.15 * u;
-      side = dist * 0.18 + Math.sin(cut.phaseT * 0.55) * 0.14;
-      lookSide = -0.06; lookY = 1.36;
+      /* boss encounter hero shot: giant boss (design scale 1.75~2.05) framed head-to-toe between the name banner and the narration bar.
+         Local model height from feet to tallest part (crown/weapon/shards): kim 2.25, head 2.75, principal 2.9, dong 2.02 */
+      var topLocal = kind === 'principal' ? 2.9 : (kind === 'dong' ? 2.16 : (kind === 'kim' ? 2.25 : 2.75));
+      var hgt = bs * topLocal;
+      /* ~52% of the 844px viewport height, slowly pushing in 8% over the 9s cutscene */
+      dist = hgt * 1.95 * (1.0 - 0.08 * u);
+      side = dist * 0.16 + Math.sin(cut.phaseT * 0.55) * 0.12;
+      lookSide = -0.06 * (bs / 1.75);
+      lookY = hgt * 0.53;
       outPos.set(
         cut.bossPos.x + fx * dist + sx * side,
-        1.62 + Math.sin(cut.phaseT * 0.8) * 0.03,
+        hgt * 0.58 + Math.sin(cut.phaseT * 0.8) * 0.03,
         cut.bossPos.z + fz * dist + sz * side
       );
       outLook.set(cut.bossPos.x - sx * lookSide, lookY, cut.bossPos.z - sz * lookSide);
@@ -547,7 +555,13 @@
     var st = baseStats();
     var w = getEquipped('weapon'), a = getEquipped('armor');
     if (w) st.atk += DS.itemStats(w).atk;
-    if (a) { var as = DS.itemStats(a); st.def += as.def; st.maxHp += as.hp; }
+    if (a) {
+      var as = DS.itemStats(a);
+      st.def += as.def; st.maxHp += as.hp;
+      if (as.mp) st.maxMp += as.mp;
+      if (as.atk) st.atk += as.atk;
+      if (as.crit) st.crit += as.crit;
+    }
     if (player && player.buffAtkT > 0) st.atk *= 1.4;
     st.atk = Math.round(st.atk * 10) / 10;
     return st;
@@ -758,6 +772,11 @@
     pv.model.group.rotation.y = 0.15;
     pv.scene.add(pv.model.group);
     pv.mode = 'equip';
+    var armor = getEquipped('armor');
+    var isMythic = !!(armor && DS.tierOf(armor).key === 'mythic');
+    host.classList.toggle('mythic', isMythic);
+    var card = host.parentNode;
+    if (card && card.classList) card.classList.toggle('mythic', isMythic);
   }
   function renderPreview(dt) {
     if (!pv.renderer || !pv.model) return;
@@ -964,19 +983,29 @@
       }
     });
   }
-  /* equipped armor adds a visible chestplate + shoulder guards in the armor's rarity color */
+  /* equipped armor adds a visible chestplate + shoulder guards in the armor's rarity color (mythic: glowing crimson + gold) */
   function applyArmorVisual(model, it) {
     if (!model.parts || !model.parts.torso) return;
     var tier = DS.tierOf(it);
-    var mat = new T.MeshLambertMaterial({ color: new T.Color(tier.color).getHex() });
-    mat.emissive.setHex(new T.Color(tier.color).multiplyScalar(Math.min(0.6, 0.14 + 0.05 * (it.enh || 0) + (it.tier || 0) * 0.1)).getHex());
-    var trim = new T.MeshLambertMaterial({ color: 0xf6e9c8 });
+    var mythic = tier.key === 'mythic';
+    var mat = new T.MeshLambertMaterial({ color: mythic ? 0xd61f4a : new T.Color(tier.color).getHex() });
+    if (mythic) mat.emissive.setHex(0x7a1230);
+    else mat.emissive.setHex(new T.Color(tier.color).multiplyScalar(Math.min(0.6, 0.14 + 0.05 * (it.enh || 0) + (it.tier || 0) * 0.1)).getHex());
+    var trim = new T.MeshLambertMaterial({ color: mythic ? 0xffd45a : 0xf6e9c8 });
+    if (mythic) trim.emissive.setHex(0x6a4508);
     var torso = model.parts.torso;
     torso.add(W.box(mat, 0.66, 0.44, 0.375, 0, 0.34, 0));
     torso.add(W.box(trim, 0.68, 0.05, 0.39, 0, 0.1, 0));
     torso.add(W.box(trim, 0.1, 0.44, 0.39, 0, 0.34, 0));
     torso.add(W.mesh(W.G.sphere, mat, 0.3, 0.2, 0.32, -0.4, 0.6, 0));
     torso.add(W.mesh(W.G.sphere, mat, 0.3, 0.2, 0.32, 0.4, 0.6, 0));
+    if (mythic) {
+      /* golden collar, chest emblem and glowing pauldron rims */
+      torso.add(W.box(trim, 0.72, 0.08, 0.41, 0, 0.6, 0));
+      torso.add(W.box(trim, 0.18, 0.18, 0.05, 0, 0.36, 0.2));
+      torso.add(W.mesh(W.G.sphere, trim, 0.34, 0.1, 0.36, -0.4, 0.68, 0));
+      torso.add(W.mesh(W.G.sphere, trim, 0.34, 0.1, 0.36, 0.4, 0.68, 0));
+    }
   }
 
   function setFlash(mats) { for (var i = 0; i < mats.length; i++) mats[i].emissive.setHex(0xffffff); }
@@ -1788,9 +1817,10 @@
   function spawnBoss() {
     var bd = regionDef.boss;
     var m = W.buildBoss(bd.kind);
+    var baseScale = m.group.scale.x || 1;   /* preserve each boss's designed giant scale (1.75~2.05) */
     var sp = regionDef.bossSpawn;
     boss = {
-      isBoss: true, def: bd, model: m, group: m.group, body: m.body, parts: m.parts, mats: m.mats, extra: m.extra,
+      isBoss: true, def: bd, model: m, group: m.group, body: m.body, parts: m.parts, mats: m.mats, extra: m.extra, baseScale: baseScale,
       pos: new T.Vector3(sp.x, 0, sp.z), yaw: 0, hp: bd.hp, maxHp: bd.hp, atk: bd.atk, speed: bd.speed, radius: bd.radius,
       alive: true, active: false, introDone: false, phase: 1, patternIdx: 0, patternCd: 2.4, lockT: 0, transitionT: 0, invuln: 0,
       dash: null, attackAnim: 0, animT: 0, walk: 0, walkPhase: 0, walk_: 0, flash: 0, deadT: 0, spawnT: 0.4, slowT: 0, exp: bd.exp
@@ -2101,7 +2131,7 @@
       b.deadT -= dt; b.animT += dt;
       poseHumanoid(b.model, { t: b.animT, walk: 0, walkPhase: 0 });
       b.group.rotation.z += dt * 1.6;
-      b.group.scale.setScalar(Math.max(0.01, b.deadT / 1.6));
+      b.group.scale.setScalar(Math.max(0.01, b.baseScale * (b.deadT / 1.6)));
       if (b.deadT <= 0) {
         if (b.group.parent) b.group.parent.remove(b.group);
         W.disposeGroup(b.group);
@@ -2111,7 +2141,7 @@
       return;
     }
     b.animT += dt;
-    if (b.spawnT > 0) { b.spawnT -= dt; b.group.scale.setScalar(clamp(1 - b.spawnT / 0.4, 0.05, 1)); }
+    if (b.spawnT > 0) { b.spawnT -= dt; b.group.scale.setScalar(b.baseScale * clamp(1 - b.spawnT / 0.4, 0.05, 1)); }
     if (!b.active) {
       /* boss wake gate: 15 monster kills in this region, then step inside the glowing floor ring */
       if (!b.introDone && !player.dead) {
@@ -2231,8 +2261,14 @@
     var dropCount = idx === 3 ? 3 : 2;
     for (var k = 0; k < dropCount; k++) {
       var slot = k % 2 === 0 ? 'weapon' : 'armor';
-      var tier = (idx === 3 && k === 2) ? 3 : bossDropTier(idx);
-      var it = DS.genItem(slot, idx, tier);
+      var it;
+      if (idx === 3 && k === 1) {
+        /* 닥터 동 격파 보상: 신화 방어구 '분실된 패딩' 100% 확정 드롭 (다른 몬스터·보스는 절대 드롭 불가) */
+        it = DS.createLostPaddings();
+      } else {
+        var tier = (idx === 3 && k === 2) ? 3 : bossDropTier(idx);
+        it = DS.genItem(slot, idx, tier);
+      }
       addItem(it); drops.push(it);
     }
     if (idx === 3) {
@@ -2282,7 +2318,8 @@
     if (narrState.id || narrPending.length) narrClear();
     A.sfx('bossdown'); A.sfx('boss');
     shake(0.85); flashOverlay(0.45, 0.5);
-    var bp = new T.Vector3(b.pos.x, 2.2, b.pos.z);
+    var dsc = b.baseScale || 1;
+    var bp = new T.Vector3(b.pos.x, 2.2 * dsc, b.pos.z);
     burst(bp, 0xffd84a, 22, 10, 0.24, 0.9, 4);
     burst(bp, 0xb455ff, 22, 10, 0.24, 0.9, 4);
     addRingVisual({ x: b.pos.x, z: b.pos.z }, 0xb455ff, 10, 0.6);
@@ -2294,6 +2331,7 @@
     var T_MID = 0.95, T_IMPACT = 2.05, T_END = 3.3;
     d.t += dt;
     var t = d.t, b = d.b, m = b.model, p = m.parts, ex = b.extra || {};
+    var sc = b.baseScale || 1;
     b.animT += dt;
     /* strobe flash + sparks while staggering */
     if (t < T_IMPACT) {
@@ -2305,7 +2343,7 @@
       d.burstT -= dt;
       if (d.burstT <= 0 && t < T_MID) {
         d.burstT = 0.15;
-        burst(new T.Vector3(b.pos.x + (Math.random() - 0.5) * 1.3, 1.1 + Math.random() * 1.9, b.pos.z + (Math.random() - 0.5) * 1.3),
+        burst(new T.Vector3(b.pos.x + (Math.random() - 0.5) * 1.3 * sc, (1.1 + Math.random() * 1.9) * sc, b.pos.z + (Math.random() - 0.5) * 1.3 * sc),
           Math.random() < 0.5 ? 0xb455ff : 0xffd84a, 6, 6, 0.18, 0.5, 5);
       }
     } else if (d.flashOn) { restoreEm(b.mats); d.flashOn = false; }
@@ -2313,7 +2351,7 @@
     if (!d.impact && t >= T_IMPACT) {
       d.impact = true;
       A.sfx('explode'); shake(1.05); flashOverlay(0.42, 0.55);
-      var ip = new T.Vector3(b.pos.x, 0.5, b.pos.z);
+      var ip = new T.Vector3(b.pos.x, 0.5 * sc, b.pos.z);
       burst(ip, 0xb455ff, 26, 12, 0.26, 0.9, 5);
       burst(ip, 0xffd84a, 18, 9, 0.22, 0.8, 4);
       burst(ip, 0xffffff, 14, 7, 0.2, 0.7, 3);
@@ -2365,7 +2403,8 @@
     b.group.position.set(gx, gy, gz);
     b.group.rotation.set(0, rotY, rotZ);
     m.body.rotation.x = bodyX;
-    m.body.position.y = Math.max(0, bodyY);
+    /* body-local lift divided by the giant base scale so the fallen boss rests on the floor (world lift stays ~0.5) */
+    m.body.position.y = Math.max(0, bodyY) / sc;
     m.body.position.z = 0;
 
     if (t >= T_END) finishDongDefeat();
@@ -2377,10 +2416,11 @@
     function sm(v) { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }
     var zoom = sm(t / 1.0);
     var pull = sm((t - 2.15) / 1.15);
-    var dist = 10.2 - 4.6 * zoom + 2.6 * pull;
+    var sc = b.baseScale || 1;   /* frame the giant (2.05x) Dr. Dong at the same relative size */
+    var dist = (10.2 - 4.6 * zoom + 2.6 * pull) * sc;
     var ang = d.ang + 0.6 + 0.35 * (t / d.dur);
-    var h = 5.4 - 2.4 * zoom + 1.2 * pull;
-    var lookY = 2.5 - 1.35 * sm((t - 0.95) / 1.15) + 0.15 * pull;
+    var h = (5.4 - 2.4 * zoom + 1.2 * pull) * sc;
+    var lookY = (2.5 - 1.35 * sm((t - 0.95) / 1.15) + 0.15 * pull) * sc;
     cam.shake = Math.max(0, cam.shake - dt * 2.6);
     var sh = cam.shake * 0.5;
     camera.position.set(
@@ -2479,8 +2519,9 @@
     drops.forEach(function (it) {
       var t = DS.tierOf(it);
       var s = DS.itemStats(it);
-      var st = it.slot === 'weapon' ? '공격력 +' + s.atk : '방어 +' + s.def + ' / 체력 +' + s.hp;
-      rows += '<div class="reward-row"><span><b style="color:' + t.color + ';font-family:var(--f-head);font-size:14px">[' + t.name + '] ' + it.name + '</b><br><small style="color:var(--dim)">' + st + '</small></span></div>';
+      var st = it.slot === 'weapon' ? '공격력 +' + s.atk : '방어 +' + s.def + ' / 체력 +' + s.hp +
+        (s.mp ? ' / 마력 +' + s.mp : '') + (s.atk ? ' / 공격 +' + s.atk : '') + (s.crit ? ' / 치명타 +' + Math.round(s.crit * 100) + '%' : '');
+      rows += '<div class="reward-row' + (t.key === 'mythic' ? ' mythic' : '') + '"><span><b style="color:' + t.color + ';font-family:var(--f-head);font-size:14px">[' + t.name + '] ' + it.name + '</b><br><small style="color:var(--dim)">' + st + '</small></span></div>';
     });
     var extra = '';
     if (newUnlock >= 0) extra = '<div class="respawn-note" style="color:#ffe08a;background:rgba(246,196,83,.1);border-color:rgba(246,196,83,.4)">🔓 새 지역 해금: <b>' + DS.REGIONS[newUnlock].name + '</b></div>';
@@ -2781,6 +2822,15 @@
         '</div>';
     }
     var tier = DS.tierOf(it), enh = it.enh || 0, s = DS.itemStats(it);
+    var mythic = tier.key === 'mythic';
+    var bonusTxt = '';
+    if (mythic) {
+      var bp = [];
+      if (s.mp) bp.push('마력 +' + s.mp);
+      if (s.atk) bp.push('공격 +' + s.atk);
+      if (s.crit) bp.push('치명타 +' + Math.round(s.crit * 100) + '%');
+      if (bp.length) bonusTxt = '<div class="mc-slot-bonus">✨ ' + bp.join(' · ') + '</div>';
+    }
     var actions = '';
     if (enh >= DS.ENHANCE_MAX) {
       actions += '<button class="mc-btn max" type="button" disabled>✨ 최대 강화 (+' + DS.ENHANCE_MAX + ')</button>';
@@ -2790,22 +2840,25 @@
       actions += '<button class="mc-btn enh' + (canDo ? '' : ' off') + '" type="button" data-act="enhance" data-slot="' + slot + '">✨ 강화 → +' + (enh + 1) + '<br><small>🪙' + cost.gold + ' · 💎' + cost.stones + ' · ' + Math.round(rate * 100) + '%</small></button>';
     }
     actions += '<button class="mc-btn unequip" type="button" data-act="unequip" data-slot="' + slot + '">해제</button>';
-    return '<div class="mc-slot-card filled" style="--tc:' + tier.color + '">' +
+    return '<div class="mc-slot-card filled' + (mythic ? ' mythic' : '') + '" style="--tc:' + tier.color + '">' +
       '<div class="mc-slot-frame"><span class="ico">' + equipIcon(it) + '</span><span class="lbl">' + label + '</span></div>' +
       '<div class="mc-slot-info">' +
-      '<div class="mc-slot-name">' + it.name + '<span class="mc-tier">' + tier.name + '</span>' + (enh > 0 ? '<span class="enh">+' + enh + '</span>' : '') + '</div>' +
+      '<div class="mc-slot-name">' + it.name + '<span class="mc-tier' + (mythic ? ' mythic' : '') + '">' + tier.name + '</span>' + (enh > 0 ? '<span class="enh">+' + enh + '</span>' : '') + '</div>' +
       '<div class="mc-slot-stats">' + (slot === 'weapon' ? '공격력 <b>+' + s.atk + '</b>' : '방어력 <b>+' + s.def + '</b> · 체력 <b>+' + s.hp + '</b>') + '</div>' +
+      bonusTxt +
       '<div class="mc-slot-actions">' + actions + '</div>' +
       '</div></div>';
   }
   function mcTileHTML(it) {
     var tier = DS.tierOf(it), enh = it.enh || 0, s = DS.itemStats(it);
-    var statTxt = it.slot === 'weapon' ? '공격 +' + s.atk : '방어 +' + s.def + ' · 체력 +' + s.hp;
-    return '<div class="mc-tile" role="button" tabindex="0" data-act="equip" data-id="' + it.id + '" style="--tc:' + tier.color + '" aria-label="' + it.name + ' 장착">' +
+    var mythic = tier.key === 'mythic';
+    var statTxt = it.slot === 'weapon' ? '공격 +' + s.atk : '방어 +' + s.def + ' · 체력 +' + s.hp + (mythic && s.mp ? ' · 마력 +' + s.mp : '');
+    return '<div class="mc-tile' + (mythic ? ' mythic' : '') + '" role="button" tabindex="0" data-act="equip" data-id="' + it.id + '" style="--tc:' + tier.color + '" aria-label="' + it.name + ' 장착">' +
       '<span class="t-slot">' + (it.slot === 'weapon' ? '무기' : '방어구') + '</span>' +
       (enh > 0 ? '<span class="t-enh">+' + enh + '</span>' : '') +
       '<span class="t-ico">' + equipIcon(it) + '</span>' +
       '<span class="t-name">' + it.name + '</span>' +
+      (mythic ? '<span class="t-tier">신화</span>' : '') +
       '<span class="t-stat">' + statTxt + '</span>' +
       '<span class="t-diff">' + equipDeltaHTML(it) + '</span>' +
       '<button class="t-del" type="button" data-act="discard" data-id="' + it.id + '" aria-label="' + it.name + ' 버리기">🗑</button>' +
