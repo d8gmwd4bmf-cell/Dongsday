@@ -13,6 +13,14 @@ DS.Cinema = (function () {
 
   var overlay = null, canvas = null, ctx = null, titleEl = null, titleMain = null, titleSub = null;
   var chapterEl = null, chapterText = null, skipBtn = null, subEl = null, subText = null, subStep = null, nextBtn = null;
+  var speakerEl = null, speakerText = null, speakerCls = '';
+  /* subtitle speaker badges: line.who selects the badge style + label */
+  var SPEAKERS = {
+    narr:      { key: 'narr',      label: '나레이션',   cls: 'spk-narr' },
+    dong:      { key: 'dong',      label: '닥터 동',    cls: 'spk-dong' },
+    seunghoon: { key: 'seunghoon', label: '플레이보이승훈', cls: 'spk-seunghoon' }
+  };
+  function speakerOf(line) { return (line && SPEAKERS[line.who]) || SPEAKERS.narr; }
   var grainTile = null, grainPat = null;
 
   var state = { active: false, kind: null, t: 0, dur: 0, cutIdx: -1, line: null, forceFull: false, titleUp: false, frozen: false };
@@ -32,12 +40,12 @@ DS.Cinema = (function () {
         title: { main: '《동스데이:', sub: '오픈월드 RPG》', aria: '《동스데이: 오픈월드 RPG》' } }
     ],
     lines: [
-      { cut: 0, t: 0.95,  text: '어느 평범한 밤… 닥터 동의 소중한 패딩이 사라졌다.' },
-      { cut: 1, t: 4.0,   text: '그날, 세마고등학교의 하늘이 찢어졌다.' },
-      { cut: 2, t: 6.75,  text: '"…내 패딩을 훔쳐 간 날부터, 이 학교는 끝났다."' },
-      { cut: 2, t: 8.75,  text: '"모든 학생을 지우고… 완벽한 \'동현월드\'를 세우겠다."' },
-      { cut: 3, t: 10.65, text: '"야, 큰일 났다. 빨리 와."' },
-      { cut: 3, t: 12.15, text: '"네가 안 막으면 진짜 동현월드 된다고."' }
+      { cut: 0, t: 0.95,  who: 'narr',      text: '어느 평범한 밤… 닥터 동의 소중한 패딩이 사라졌다.' },
+      { cut: 1, t: 4.0,   who: 'narr',      text: '그날, 세마고등학교의 하늘이 찢어졌다.' },
+      { cut: 2, t: 6.75,  who: 'dong',      text: '"…내 패딩을 훔쳐 간 날부터, 이 학교는 끝났다."' },
+      { cut: 2, t: 8.75,  who: 'dong',      text: '"모든 학생을 지우고… 완벽한 \'동현월드\'를 세우겠다."' },
+      { cut: 3, t: 10.65, who: 'seunghoon', text: '"야, 큰일 났다. 빨리 와."' },
+      { cut: 3, t: 12.15, who: 'seunghoon', text: '"네가 안 막으면 진짜 동현월드 된다고."' }
     ],
     cues: [
       [0.55, 'cine_step'], [0.85, 'cine_step'], [1.15, 'cine_step'], [1.45, 'cine_step'],
@@ -61,11 +69,11 @@ DS.Cinema = (function () {
         title: { main: 'THE END', sub: '《동스데이: 오픈월드 RPG》', aria: 'THE END · 《동스데이: 오픈월드 RPG》', gold: true } }
     ],
     lines: [
-      { cut: 0, t: 0.4,  text: '동현월드의 그림자가 걷히고, 세마고에 다시 아침이 찾아왔다.' },
-      { cut: 1, t: 3.1,  text: '"…인정하지. 동현월드는 오늘 진다."' },
-      { cut: 1, t: 5.45, text: '"그 패딩, 너한테는 잘 어울리는군."' },
-      { cut: 2, t: 7.65, text: '"야, 진짜 막았다!!"' },
-      { cut: 2, t: 9.4,  text: '"오늘 세마고 전교생 파티다!!"' }
+      { cut: 0, t: 0.4,  who: 'narr',      text: '동현월드의 그림자가 걷히고, 세마고에 다시 아침이 찾아왔다.' },
+      { cut: 1, t: 3.1,  who: 'dong',      text: '"…인정하지. 동현월드는 오늘 진다."' },
+      { cut: 1, t: 5.45, who: 'dong',      text: '"그 패딩, 너한테는 잘 어울리는군."' },
+      { cut: 2, t: 7.65, who: 'seunghoon', text: '"야, 진짜 막았다!!"' },
+      { cut: 2, t: 9.4,  who: 'seunghoon', text: '"오늘 세마고 전교생 파티다!!"' }
     ],
     cues: [
       [0.06, 'cine_wind'], [0.5, 'cine_shatter'], [0.95, 'cine_dawn'], [1.9, 'cine_shimmer'],
@@ -1674,6 +1682,7 @@ DS.Cinema = (function () {
       '<button id="cineSkip" type="button" aria-label="시네마틱 건너뛰기">건너뛰기</button>' +
       '<div id="cineTitle" aria-live="polite"><div id="cineTitleMain"></div><div id="cineTitleSub"></div></div>' +
       '<div id="cineSub" class="hidden">' +
+        '<div id="cineSpeaker" class="spk spk-narr hidden"><span class="spk-mark">◆</span><span id="cineSpeakerText"></span></div>' +
         '<p id="cineSubText"></p>' +
         '<div id="cineSubRow"><span id="cineStep"></span><button id="cineNext" type="button">다음 ▶</button></div>' +
       '</div>';
@@ -1688,6 +1697,8 @@ DS.Cinema = (function () {
     skipBtn = overlay.querySelector('#cineSkip');
     subEl = overlay.querySelector('#cineSub');
     subText = overlay.querySelector('#cineSubText');
+    speakerEl = overlay.querySelector('#cineSpeaker');
+    speakerText = overlay.querySelector('#cineSpeakerText');
     subStep = overlay.querySelector('#cineStep');
     nextBtn = overlay.querySelector('#cineNext');
 
@@ -1729,6 +1740,22 @@ DS.Cinema = (function () {
     VW = w / s; VH = h / s; CX = VW / 2;
   }
 
+  function applySpeaker(line) {
+    if (!speakerEl) return;
+    if (!line) { speakerEl.classList.add('hidden'); return; }
+    var sp = speakerOf(line);
+    speakerEl.classList.remove('hidden', 'spk-narr', 'spk-dong', 'spk-seunghoon');
+    speakerEl.classList.add(sp.cls);
+    if (speakerText) speakerText.textContent = sp.label;
+    if (speakerCls !== sp.cls) {
+      speakerCls = sp.cls;
+      /* re-play the badge pop when the speaker changes */
+      speakerEl.style.animation = 'none';
+      void speakerEl.offsetWidth;
+      speakerEl.style.animation = '';
+    }
+  }
+
   function resetDom() {
     if (!overlay) return;
     overlay.style.opacity = '1';
@@ -1736,6 +1763,7 @@ DS.Cinema = (function () {
     if (titleEl) { titleEl.className = ''; titleMain.textContent = ''; titleSub.textContent = ''; titleEl.removeAttribute('aria-label'); }
     if (chapterEl) chapterEl.classList.remove('hidden');
     if (subText) { subText.textContent = ''; subText.classList.remove('typing'); }
+    applySpeaker(null);
     if (subStep) subStep.textContent = '';
     if (nextBtn) nextBtn.textContent = '다음 ▶';
     if (chapterText) chapterText.textContent = '';
@@ -1791,7 +1819,7 @@ DS.Cinema = (function () {
     /* subtitle box visibility */
     var hasLines = false;
     for (var li = 0; li < show.lines.length; li++) if (show.lines[li].cut === ci) { hasLines = true; break; }
-    if (cut.hideSub || !hasLines) { subEl.classList.add('hidden'); }
+    if (cut.hideSub || !hasLines) { subEl.classList.add('hidden'); applySpeaker(null); }
     else {
       subEl.classList.remove('hidden');
       /* current line in this cut */
@@ -1806,6 +1834,7 @@ DS.Cinema = (function () {
         state.line = line; state.forceFull = false;
         subText.textContent = '';
         subText.classList.remove('typing');
+        applySpeaker(line);
         if (line) { A_ui(); }
       }
       if (line) {
@@ -1820,6 +1849,7 @@ DS.Cinema = (function () {
       } else {
         if (subText.textContent) subText.textContent = '';
         subText.classList.remove('typing');
+        applySpeaker(null);
         subStep.textContent = '';
         nextBtn.textContent = '다음 ▶';
       }
@@ -1981,6 +2011,8 @@ DS.Cinema = (function () {
       cut: ci, cutId: cut ? ci : -1, cutT: cut ? state.t - cut.t0 : 0,
       chapter: chapterText ? chapterText.textContent : '',
       lineText: (state.active && state.line) ? state.line.text : '',
+      speaker: (state.active && state.line) ? speakerOf(state.line).label : '',
+      speakerCls: (speakerEl && !speakerEl.classList.contains('hidden')) ? speakerEl.className : '',
       lineShown: subText ? subText.textContent : '',
       typing: subText ? subText.classList.contains('typing') : false,
       titleUp: state.titleUp, frozen: state.frozen,

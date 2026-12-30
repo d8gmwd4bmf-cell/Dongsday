@@ -950,7 +950,17 @@ DS.W = (function () {
     var pChand = new T.PointLight(0xffd9a0, 0.9, 34); pChand.position.set(0, 11, -3); g.add(pChand);
 
     return {
-      clamp: function (p) { p.x = C.x(p.x, -16.5, 16.5); p.z = C.x(p.z, -13, 13); },
+      /* walkable area = the whole marble room (floor 64×44). Wall inner faces are at x=±31.5, z=±21.5
+         (1-thick walls centred on x=±32 / z=±22). Keep the body radius m (default 0.7 = player) clear of the
+         wall so the player can walk right up to the visible walls without clipping outside or hitting invisible walls. */
+      clamp: function (p, r) {
+        var m = (r == null ? 0.7 : r);
+        p.x = C.x(p.x, -31.5 + m, 31.5 - m);
+        p.z = C.x(p.z, -21.5 + m, 21.5 - m);
+      },
+      /* keep the chase camera inside the room (0.5 inside the inner wall faces) so it never slips behind a wall */
+      clampCam: function (p) { p.x = C.x(p.x, -31.0, 31.0); p.z = C.x(p.z, -21.0, 21.0); },
+      bounds: { shape: 'rect', halfW: 31.5, halfD: 21.5, margin: 0.7 },
       update: function (dt, t) {
         winM.color.setRGB(1, 1, 1);
         chand.rotation.y += dt * 0.2;
@@ -1044,10 +1054,14 @@ DS.W = (function () {
     };
 
     return {
-      clamp: function (p) {
+      /* walkable area = the round floating classroom floor (CircleGeometry radius 21). Keep the body radius m
+         (default 0.7 = player) on the disc so the player can walk right up to the visible edge without stepping off. */
+      clamp: function (p, r) {
+        var R = 21 - (r == null ? 0.7 : r);
         var len = Math.sqrt(p.x * p.x + p.z * p.z);
-        if (len > 18.5) { p.x = p.x / len * 18.5; p.z = p.z / len * 18.5; }
+        if (len > R) { p.x = p.x / len * R; p.z = p.z / len * R; }
       },
+      bounds: { shape: 'circle', radius: 21, margin: 0.7 },
       applyEnding: applyEnding,
       /* hide orbiting desks/books during cinematic shots so nothing blocks the camera */
       setCinematic: function (on) {

@@ -16,7 +16,7 @@
       'hud', 'hudClassName', 'hudClassIcon', 'hudLv', 'hpFill', 'hpText', 'mpFill', 'mpText', 'expFill', 'expText', 'goldText', 'stoneText',
       'btnMenu', 'btnGuide', 'btnMap', 'btnEquip', 'questBox', 'questText', 'bossBar', 'bossName', 'bossPhase', 'bossHpFill',
       'regionBanner', 'warningBanner', 'warningText', 'bossReveal', 'bossRevealTitle', 'bossRevealName', 'toastWrap', 'dmgLayer',
-      'narration', 'narrChapter', 'narrText', 'narrStep', 'btnNarrNext', 'btnNarrSkip',
+      'narration', 'narrChapter', 'narrSpeaker', 'narrSpeakerText', 'narrText', 'narrStep', 'btnNarrNext', 'btnNarrSkip',
       'joyZone', 'joyBase', 'joyKnob', 'btnAttack', 'btnAuto', 'btnDodge', 'btnSkill1', 'btnSkill2', 'btnSkill3',
       'modalBack', 'modalCard', 'modalTitle', 'modalClose', 'modalBody',
       'respawnModal', 'respawnText', 'respawnNote', 'btnRespawn',
@@ -66,7 +66,24 @@
   }
   /* cinematic narration state */
   var narrSeen = [], narrPending = [], narrHold = false, narrThenEnding = false;
-  var narrState = { id: null, lines: [], idx: 0, full: '', shown: 0, typing: false, timer: null };
+  var narrState = { id: null, lines: [], speakers: [], idx: 0, full: '', shown: 0, typing: false, timer: null };
+  /* in-game narration speaker badges (same look as the cinematic subtitle badges) */
+  var NARR_SPEAKERS = {
+    narr:      { key: 'narr',      label: '나레이션',   cls: 'spk-narr' },
+    dong:      { key: 'dong',      label: '닥터 동',    cls: 'spk-dong' },
+    seunghoon: { key: 'seunghoon', label: '플레이보이승훈', cls: 'spk-seunghoon' }
+  };
+  function narrSpeakerInfo(i) {
+    var key = (narrState.speakers && narrState.speakers[i]) || 'narr';
+    return NARR_SPEAKERS[key] || NARR_SPEAKERS.narr;
+  }
+  function narrApplySpeaker() {
+    if (!el.narrSpeaker) return;
+    var sp = narrSpeakerInfo(narrState.idx);
+    el.narrSpeaker.classList.remove('spk-narr', 'spk-dong', 'spk-seunghoon');
+    el.narrSpeaker.classList.add(sp.cls);
+    if (el.narrSpeakerText) el.narrSpeakerText.textContent = sp.label;
+  }
   /* narration cutscene camera: region intros stage 승훈 → boss reveal; boss encounters (enc_*) frame the boss directly (no 승훈) → smooth hand-back */
   var cut = {
     active: false, id: null, enc: false, cineProps: false, phase: null, t: 0, phaseT: 0, sh: null,
@@ -226,6 +243,7 @@
     narrState.full = narrState.lines[narrState.idx] || '';
     narrState.shown = 0;
     narrState.typing = true;
+    narrApplySpeaker();
     if (el.narrText) el.narrText.textContent = '';
     el.narration.classList.add('typing');
     el.narrStep.textContent = (narrState.idx + 1) + ' / ' + narrState.lines.length;
@@ -254,6 +272,7 @@
     narrMarkSeen(id);
     narrState.id = id;
     narrState.lines = def.lines || [];
+    narrState.speakers = def.speakers || [];
     narrState.idx = 0;
     el.narrChapter.textContent = def.chapter || '나레이션';
     el.narration.classList.remove('hidden');
@@ -278,7 +297,7 @@
   function narrClose() {
     narrStopTyping();
     narrState.id = null;
-    narrState.lines = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
+    narrState.lines = []; narrState.speakers = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
     if (el.narration) { el.narration.classList.add('hidden'); el.narration.classList.remove('typing'); }
     if (el.narrText) el.narrText.textContent = '';
     if (cut.active) endNarrationCutscene(false);
@@ -289,7 +308,7 @@
     narrPending = [];
     narrHold = false; narrThenEnding = false;
     narrStopTyping();
-    narrState.id = null; narrState.lines = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
+    narrState.id = null; narrState.lines = []; narrState.speakers = []; narrState.full = ''; narrState.idx = 0; narrState.shown = 0;
     if (el.narration) { el.narration.classList.add('hidden'); el.narration.classList.remove('typing'); }
     if (el.narrText) el.narrText.textContent = '';
     endNarrationCutscene(true);
@@ -1041,7 +1060,7 @@
     });
   }
   function facingDir(yaw) { return { x: Math.sin(yaw), z: Math.cos(yaw) }; }
-  function clampToRegion(pos) { if (regionRT && regionRT.clamp) regionRT.clamp(pos); }
+  function clampToRegion(pos, r) { if (!regionRT || !regionRT.clamp) return; if (r == null) regionRT.clamp(pos); else regionRT.clamp(pos, r); }
 
   function getMoveDir() {
     var ix = 0, iz = 0;
@@ -1806,7 +1825,7 @@
           }
         }
       }
-      clampToRegion(e.pos);
+      clampToRegion(e.pos, e.radius || 0.8);
       e.group.position.set(e.pos.x, 0, e.pos.z);
       e.group.rotation.y = e.yaw;
       if (e.model.parts && e.model.parts.legL) {
@@ -1999,7 +2018,7 @@
           list.push([px + Math.cos(a) * r, pz + Math.sin(a) * r]);
         }
         list.forEach(function (p, i) {
-          var tx = clamp(p[0], -16, 16), tz = clamp(p[1], -12.5, 12.5);
+          var tx = clamp(p[0], -30.3, 30.3), tz = clamp(p[1], -20.3, 20.3);
           var tg = W.teleCircle(2.3, 0xffb020, 0xffe08a);
           tg.position.set(tx, 0, tz);
           addTele(tg, 1.15 + (i % 2) * 0.2, function () {
@@ -2030,7 +2049,7 @@
         showToast('세마고등학교장: "충성스러운 부하들이여!"', 'bad', 1800);
         for (var k = 0; k < 3; k++) {
           var a = k / 3 * Math.PI * 2;
-          spawnDrone(new T.Vector3(clamp(b.pos.x + Math.cos(a) * 4, -15, 15), 2.6, clamp(b.pos.z + Math.sin(a) * 4, -12, 12)));
+          spawnDrone(new T.Vector3(clamp(b.pos.x + Math.cos(a) * 4, -29.3, 29.3), 2.6, clamp(b.pos.z + Math.sin(a) * 4, -19.8, 19.8)));
         }
       }
     ],
@@ -2086,7 +2105,7 @@
         list.forEach(function (p, i) {
           var l = Math.hypot(p[0], p[1]);
           var tx = p[0], tz = p[1];
-          if (l > 17.5) { tx = p[0] / l * 17.5; tz = p[1] / l * 17.5; }
+          if (l > 19.3) { tx = p[0] / l * 19.3; tz = p[1] / l * 19.3; }
           bossMeteor(tx, tz, 2.4, 1.15 + (i % 3) * 0.13, b.atk * 1.25, 0xa35bff);
         });
       }
@@ -2186,7 +2205,7 @@
       var d = b.dash;
       d.t -= dt;
       b.pos.x += d.dir.x * d.speed * dt; b.pos.z += d.dir.z * d.speed * dt;
-      clampToRegion(b.pos);
+      clampToRegion(b.pos, b.radius || 1.7);
       if (!d.hit && hitRect(d.ox, d.oz, d.dir.x, d.dir.z, d.speed * d.dur + 1.5, 2.4)) {
         if (damagePlayer(d.dmg)) d.hit = true;
       }
@@ -2203,7 +2222,7 @@
       } else b.walk = 0;
       if (b.patternCd <= 0 && b.lockT <= 0) runBossPattern(b);
     } else b.walk = 0;
-    clampToRegion(b.pos);
+    clampToRegion(b.pos, b.radius || 1.7);
     b.group.position.set(b.pos.x, b.def.kind === 'dong' ? 0.15 + Math.sin(b.animT * 2.2) * 0.12 : 0, b.pos.z);
     b.group.rotation.y = b.yaw;
     poseHumanoid(b.model, { t: b.animT, walk: b.walk, walkPhase: b.walkPhase, attack: b.attackAnim > 0 ? 1 - b.attackAnim / 0.5 : null });
@@ -2727,6 +2746,8 @@
       );
       if (bk >= 1) camBlend = null;
     }
+    /* enclosed rooms (3지역 교장실): keep the chase camera inside the visible walls so walking up to a wall never hides the player behind it */
+    if (regionRT && regionRT.clampCam) regionRT.clampCam(_camPos);
     camera.position.copy(_camPos);
     camera.lookAt(_camLook);
   }
@@ -3483,7 +3504,8 @@
     preview: function () { return { mode: pv.mode, model: !!pv.model, renderer: !!pv.renderer }; },
     world: function () { return worldGroup; },
     cam3: function () { return camera; },
-    narr: function () { return { active: narrState.id, pending: narrPending.slice(), seen: narrSeen.slice(), hold: narrHold, thenEnding: narrThenEnding, typing: narrState.typing }; },
+    narr: function () { return { active: narrState.id, pending: narrPending.slice(), seen: narrSeen.slice(), hold: narrHold, thenEnding: narrThenEnding, typing: narrState.typing, idx: narrState.idx, speaker: narrState.id ? narrSpeakerInfo(narrState.idx).label : '' }; },
+    narrSpeaker: function () { return el.narrSpeaker ? { label: el.narrSpeakerText ? el.narrSpeakerText.textContent : '', cls: el.narrSpeaker.className } : null; },
     narrText: function () { return el.narrText ? el.narrText.textContent : ''; },
     narrNext: narrNext, narrSkip: narrSkip, queueNarration: queueNarration,
     clearNarr: function () { narrSeen = []; saveNarrSeen(); narrClear(); },
