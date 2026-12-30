@@ -29,6 +29,7 @@
     return {
       classId: null, level: 1, exp: 0, gold: 0, stones: 0,
       unlocked: [0], beaten: [false, false, false, false], region: 0,
+      regionKills: [0, 0, 0, 0],
       inventory: [], equipped: { weapon: null, armor: null },
       kills: 0, deaths: 0, playTime: 0, startedAt: 0, clearedAt: 0,
       muted: false, tutorialSeen: false, endingSeen: false
@@ -55,6 +56,14 @@
   var drag = { id: null, x: 0, y: 0, moved: 0 };
   var keys = {};
   var gameTime = 0, timeScale = 1, slowmoT = 0, regionBannerTimer = null;
+  /* region gate (15 kills), boss trigger ring, next-region portal, Dr. Dong defeat cinematic */
+  var BOSS_GATE_KILLS = 15, BOSS_TRIG_RADIUS = 3.1, PORTAL_RADIUS = 1.55;
+  var bossRing = null, bossGateInside = false, portal = null, dongDefeat = null, finalReward = null, phaseWarnTimer = null;
+  function regionKills(reg) {
+    var i = reg != null ? reg : S.region;
+    if (!Array.isArray(S.regionKills)) S.regionKills = [0, 0, 0, 0];
+    return Math.max(0, parseInt(S.regionKills[i], 10) || 0);
+  }
   /* cinematic narration state */
   var narrSeen = [], narrPending = [], narrHold = false, narrThenEnding = false;
   var narrState = { id: null, lines: [], idx: 0, full: '', shown: 0, typing: false, timer: null };
@@ -118,6 +127,7 @@
       localStorage.setItem('ds_progress', JSON.stringify({
         v: 1, level: S.level, exp: S.exp, gold: S.gold, stones: S.stones,
         unlocked: S.unlocked, beaten: S.beaten, region: S.region,
+        regionKills: S.regionKills,
         kills: S.kills, deaths: S.deaths, playTime: Math.round(S.playTime),
         startedAt: S.startedAt, clearedAt: S.clearedAt
       }));
@@ -155,6 +165,10 @@
       S.gold = pr.gold || 0; S.stones = pr.stones || 0;
       S.unlocked = Array.isArray(pr.unlocked) ? pr.unlocked : [0];
       S.beaten = Array.isArray(pr.beaten) && pr.beaten.length === 4 ? pr.beaten : [false, false, false, false];
+      S.regionKills = [0, 0, 0, 0];
+      if (Array.isArray(pr.regionKills)) {
+        for (var rk = 0; rk < 4; rk++) S.regionKills[rk] = Math.max(0, parseInt(pr.regionKills[rk], 10) || 0);
+      }
       S.region = clamp(pr.region || 0, 0, 3);
       S.kills = pr.kills || 0; S.deaths = pr.deaths || 0; S.playTime = pr.playTime || 0;
       S.startedAt = pr.startedAt || Date.now(); S.clearedAt = pr.clearedAt || 0;
@@ -286,6 +300,12 @@
   function narrTick() {
     if (mode !== 'play' || modalOpen || endingOpen || respawnOpen || narrHold) return;
     if (!narrState.id && narrPending.length && player && !player.dead) narrFlush();
+    /* final boss: after the defeat animation and def_3 narration, the reward modal opens, then the Ending screen */
+    if (finalReward && !narrState.id && !narrPending.length && !dongDefeat && !cut.active && !modalOpen && player && !player.dead) {
+      var fr = finalReward; finalReward = null;
+      showRewardModal(fr.bd, fr.exp, fr.gold, fr.stones, fr.drops, fr.newUnlock, fr.idx);
+      return;
+    }
     if (narrThenEnding && !narrState.id && !narrPending.length && !modalOpen && player && !player.dead) {
       narrThenEnding = false;
       startEnding();
@@ -411,6 +431,8 @@
     updateParticles(dt);
     updateFx(dt);
     if (regionRT && regionRT.update) regionRT.update(dt, gameTime);
+    if (bossRing) updateBossRing(dt, gameTime);
+    if (portal) { portal.t += dt; portal.update(dt, gameTime); }
   }
 
   var _cutP = new T.Vector3(), _cutL = new T.Vector3(), _cutP2 = new T.Vector3(), _cutL2 = new T.Vector3();
@@ -921,7 +943,8 @@
       invuln: 0, shield: 0, shieldT: 0, buffAtkT: 0, dead: false, deathT: 0,
       animT: 0, walk: 0, walkPhase: 0, attackAnim: 0, castAnim: 0, spinT: 0, rollAnim: 0,
       dashT: 0, dashDir: new T.Vector3(), dashSpeed: 0, dashKind: null, dashHitSet: [], dashDmg: 0, dashCrit: false, dashRadius: 2.3,
-      flash: 0, lastMoveDir: new T.Vector3(0, 0, -1), auraMesh: null
+      flash: 0, lastMoveDir: new T.Vector3(0, 0, -1), auraMesh: null,
+      noDmgT: 0, regening: false
     };
     scene.add(player.group);
     setupSkillButtons();
@@ -999,6 +1022,7 @@
       ar.rotation.z += dt * 0.8;
     }
     if (p.dead) {
+      p.regening = false;
       poseHumanoid(p.model, { t: p.animT, walk: 0 });
       p.model.body.rotation.x = -Math.PI / 2.2;
       p.model.body.position.y = 0.25;
@@ -1007,6 +1031,14 @@
     }
     var st = totalStats();
     p.mp = Math.min(p.maxMp, p.mp + (st.mpRegen + 1.2) * dt);
+    /* automatic HP regeneration: steady 2% max HP/s in combat, 4.5%/s after 4s without taking damage */
+    p.noDmgT += dt;
+    var hpBefore = p.hp;
+    if (p.hp > 0 && p.hp < p.maxHp) {
+      var regenPct = p.noDmgT >= 4 ? 0.045 : 0.02;
+      p.hp = Math.min(p.maxHp, p.hp + p.maxHp * regenPct * dt);
+    }
+    p.regening = p.hp > hpBefore + 0.0001;
 
     var mv = getMoveDir();
     if (p.dodgeT > 0) {
@@ -1121,6 +1153,7 @@
     }
     if (dmg <= 0) return true;
     p.hp -= dmg;
+    p.noDmgT = 0; p.regening = false;
     p.flash = 0.12; setFlash(p.mats);
     spawnDamage(new T.Vector3(p.pos.x, 2.05, p.pos.z), dmg, 'taken');
     shake(Math.min(0.6, 0.18 + dmg / 120));
@@ -1312,7 +1345,7 @@
   function doRespawn() {
     respawnOpen = false; el.respawnModal.classList.add('hidden');
     var p = player, sp = regionDef.spawn;
-    p.dead = false; p.deathT = 0; p.hp = p.maxHp; p.mp = p.maxMp; p.invuln = 2.2;
+    p.dead = false; p.deathT = 0; p.hp = p.maxHp; p.mp = p.maxMp; p.invuln = 2.2; p.noDmgT = 0; p.regening = false;
     p.dodgeT = 0; p.dashT = 0; p.spinT = 0; p.rollAnim = 0; p.shield = 0; p.shieldT = 0; p.buffAtkT = 0;
     clearAura();
     p.pos.set(sp.x, 0, sp.z); p.yaw = sp.yaw != null ? sp.yaw : Math.PI;
@@ -1517,6 +1550,11 @@
       return;
     }
     e.deadT = 0.55;
+    /* boss gate: count defeated normal monsters per region (elites count too) */
+    var rkId = regionDef ? regionDef.id : S.region;
+    if (!Array.isArray(S.regionKills)) S.regionKills = [0, 0, 0, 0];
+    S.regionKills[rkId] = Math.max(0, (parseInt(S.regionKills[rkId], 10) || 0) + 1);
+    updateQuest();
     A.sfx('explode');
     burst(new T.Vector3(e.pos.x, 1.0, e.pos.z), e.isElite ? 0xffd84a : 0xffffff, e.isElite ? 18 : 10, 7, 0.2, 0.5, 5);
     gainExp(e.exp);
@@ -1563,12 +1601,12 @@
       } else {
         var cn = 0;
         for (var m = 0; m < enemies.length; m++) if (enemies[m].alive && enemies[m].kind === 'mob') cn++;
-        if (cn < 5 && !(boss && boss.alive && boss.active)) {
+        if (cn < 6 && !(boss && boss.alive && boss.active) && !dongDefeat) {
           var pi = Math.floor(Math.random() * regionDef.spawnPoints.length);
           var sp = regionDef.spawnPoints[pi];
-          if (dist2(player.pos.x, player.pos.z, sp[0], sp[1]) > 6) {
+          if (dist2(player.pos.x, player.pos.z, sp[0], sp[1]) > 5) {
             spawnMob(regionDef.mobs[Math.random() < 0.5 ? 0 : 1], false, new T.Vector3(sp[0], 0, sp[1]), pi);
-          } else respawnQueue.push({ t: 4, elite: false });
+          } else respawnQueue.push({ t: 2, elite: false });
         }
       }
     }
@@ -1743,7 +1781,13 @@
     b.phase = 2; b.transitionT = 1.4; b.invuln = 1.5; b.patternCd = 2.0; b.dash = null;
     A.sfx('boss'); A.playBgm('boss4b');
     showToast('닥터 동: "이 교실도, 이 학교도... 전부 내 동현월드가 된다!"', 'bad', 2800);
-    queueNarration('dong_phase2');
+    /* 광폭화 연출: 경고 배너 · 화면 플래시 · 함성 SFX만 — 나레이션 바는 띄우지 않는다 */
+    el.warningText.textContent = '닥터 동 · 광폭화!';
+    var wsub = $('warningSub');
+    if (wsub) wsub.textContent = '동현월드가 교실 전체를 삼킨다';
+    if (el.warningBanner) el.warningBanner.classList.remove('hidden');
+    if (phaseWarnTimer) clearTimeout(phaseWarnTimer);
+    phaseWarnTimer = setTimeout(function () { if (el.warningBanner) el.warningBanner.classList.add('hidden'); }, 1900);
     addExpandingRing(b.pos, 1.5, 18, 28, 0, 0x9d4dff);
     addRingVisual(b.pos, 0xb455ff, 10, 0.8);
     shake(0.9);
@@ -2001,6 +2045,7 @@
     var b = boss;
     if (b.flash > 0) { b.flash -= dt; if (b.flash <= 0) restoreEm(b.mats); }
     if (!b.alive) {
+      if (dongDefeat) return;   /* Dr. Dong's defeat is driven by updateDongDefeat */
       b.deadT -= dt; b.animT += dt;
       poseHumanoid(b.model, { t: b.animT, walk: 0, walkPhase: 0 });
       b.group.rotation.z += dt * 1.6;
@@ -2016,7 +2061,21 @@
     b.animT += dt;
     if (b.spawnT > 0) { b.spawnT -= dt; b.group.scale.setScalar(clamp(1 - b.spawnT / 0.4, 0.05, 1)); }
     if (!b.active) {
-      if (!b.introDone && !player.dead && dist2(player.pos.x, player.pos.z, b.pos.x, b.pos.z) < 12) startBossIntro();
+      /* boss wake gate: 15 monster kills in this region, then step inside the glowing floor ring */
+      if (!b.introDone && !player.dead) {
+        var gd = dist2(player.pos.x, player.pos.z, b.pos.x, b.pos.z);
+        if (gd <= BOSS_TRIG_RADIUS) {
+          if (regionKills() >= BOSS_GATE_KILLS) {
+            bossGateInside = false;
+            startBossIntro();
+          } else if (!bossGateInside) {
+            bossGateInside = true;
+            var remain = BOSS_GATE_KILLS - regionKills();
+            showToast('🔒 몬스터 <b>' + remain + '마리</b> 더 처치해야 보스가 깨어납니다!', 'bad', 2200);
+            A.sfx('deny');
+          }
+        } else if (gd > BOSS_TRIG_RADIUS + 0.8) bossGateInside = false;
+      }
       poseHumanoid(b.model, { t: b.animT, walk: 0, walkPhase: 0 });
       b.group.position.set(b.pos.x, b.def.kind === 'dong' ? 0.15 + Math.sin(b.animT * 2.2) * 0.12 : 0, b.pos.z);
       b.group.rotation.y = b.yaw;
@@ -2094,16 +2153,19 @@
       player.model.body.rotation.x = 0; player.model.body.position.y = 0;
     }
     var bd = b.def, idx = regionDef.id;
-    b.alive = false; b.active = false; b.deadT = 1.6; b.hp = 0;
+    b.alive = false; b.active = false; b.hp = 0;
+    if (idx !== 3) b.deadT = 1.6;
     clearHazards();
-    timeScale = 0.25; slowmoT = 1.1;
-    A.sfx('bossdown'); A.sfx('explode');
-    shake(1); flashOverlay(0.55, 0.9);
-    var bp = new T.Vector3(b.pos.x, 2, b.pos.z);
-    burst(bp, 0xffd84a, 30, 13, 0.26, 1.1, 5);
-    burst(bp, 0xb455ff, 26, 11, 0.24, 1.1, 5);
-    burst(bp, 0xffffff, 20, 8, 0.2, 0.9, 3);
-    addRingVisual(b.pos, 0xffd84a, 12, 0.7);
+    if (idx !== 3) {
+      timeScale = 0.25; slowmoT = 1.1;
+      A.sfx('bossdown'); A.sfx('explode');
+      shake(1); flashOverlay(0.55, 0.9);
+      var bp = new T.Vector3(b.pos.x, 2, b.pos.z);
+      burst(bp, 0xffd84a, 30, 13, 0.26, 1.1, 5);
+      burst(bp, 0xb455ff, 26, 11, 0.24, 1.1, 5);
+      burst(bp, 0xffffff, 20, 8, 0.2, 0.9, 3);
+      addRingVisual(b.pos, 0xffd84a, 12, 0.7);
+    }
     for (var i = 0; i < enemies.length; i++) { if (enemies[i].kind === 'drone' && enemies[i].alive) killEnemy(enemies[i]); }
     S.beaten[idx] = true;
     var newUnlock = -1;
@@ -2112,7 +2174,7 @@
     var gold = Math.round(bd.gold[0] + Math.random() * (bd.gold[1] - bd.gold[0]));
     var stones = Math.round(bd.stones[0] + Math.random() * (bd.stones[1] - bd.stones[0]));
     S.gold += gold; S.stones += stones;
-    gainExp(bd.exp);
+    if (idx !== 3) gainExp(bd.exp);
     var drops = [];
     var dropCount = idx === 3 ? 3 : 2;
     for (var k = 0; k < dropCount; k++) {
@@ -2121,12 +2183,240 @@
       var it = DS.genItem(slot, idx, tier);
       addItem(it); drops.push(it);
     }
+    if (idx === 3) {
+      /* final boss: dramatic 3.3s 3D defeat animation → def_3 narration → reward modal → Ending screen */
+      saveGame();
+      startDongDefeat(b, { bd: bd, exp: bd.exp, gold: gold, stones: stones, drops: drops, newUnlock: newUnlock, idx: idx });
+      return;
+    }
     saveGame();
+    spawnPortal();
+    showToast('🌀 다음 지역으로 가는 <b>포탈</b>이 보스가 있던 자리에 열렸습니다!', 'gold', 2800);
     queueNarration('def_' + idx);
     setTimeout(function () {
       if (mode !== 'play') return;
       showRewardModal(bd, bd.exp, gold, stones, drops, newUnlock, idx);
     }, 950);
+  }
+
+  /* ============================= DR. DONG DEFEAT CINEMATIC (region 4) ============================= */
+  /* ~3.3s: zoom onto Dr. Dong while combat HUD hides → stagger/flash/sparks → spin & tilt → fall flat with impact burst → dissolve. */
+  function startDongDefeat(b, reward) {
+    if (dongDefeat) return;
+    var dx = (player ? player.pos.x : 0) - b.pos.x, dz = (player ? player.pos.z : 6) - b.pos.z;
+    if (Math.hypot(dx, dz) < 0.1) { dx = 0; dz = 1; }
+    dongDefeat = {
+      b: b, reward: reward, t: 0, dur: 3.3, ang: Math.atan2(dx, dz),
+      spin: 0, flashOn: false, flashT: 0, burstT: 0, mid: false, impact: false,
+      lastLook: new T.Vector3(b.pos.x, 2.5, b.pos.z)
+    };
+    if (player) {
+      player.invuln = Math.max(player.invuln, 5);
+      player.dodgeT = 0; player.dashT = 0; player.spinT = 0; player.rollAnim = 0; player.walk = 0;
+      player.model.body.rotation.x = 0; player.model.body.position.y = 0;
+    }
+    /* clear the stage: Dr. Dong's remaining minions dissolve as his world collapses */
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (e.alive) { e.alive = false; e.windupT = 0; e.deadT = 0.01; e.group.visible = false; }
+    }
+    respawnQueue = [];
+    timeScale = 0.35; slowmoT = 0.75;
+    if (el.hud) el.hud.classList.add('cine');
+    if (regionRT && regionRT.setCinematic) regionRT.setCinematic(true);
+    el.bossBar.classList.add('hidden');
+    if (el.warningBanner) el.warningBanner.classList.add('hidden');
+    if (el.bossReveal) el.bossReveal.classList.add('hidden');
+    if (narrState.id || narrPending.length) narrClear();
+    A.sfx('bossdown'); A.sfx('boss');
+    shake(0.85); flashOverlay(0.45, 0.5);
+    var bp = new T.Vector3(b.pos.x, 2.2, b.pos.z);
+    burst(bp, 0xffd84a, 22, 10, 0.24, 0.9, 4);
+    burst(bp, 0xb455ff, 22, 10, 0.24, 0.9, 4);
+    addRingVisual({ x: b.pos.x, z: b.pos.z }, 0xb455ff, 10, 0.6);
+    b.flash = 0;
+  }
+
+  function updateDongDefeat(dt) {
+    var d = dongDefeat; if (!d) return;
+    var T_MID = 0.95, T_IMPACT = 2.05, T_END = 3.3;
+    d.t += dt;
+    var t = d.t, b = d.b, m = b.model, p = m.parts, ex = b.extra || {};
+    b.animT += dt;
+    /* strobe flash + sparks while staggering */
+    if (t < T_IMPACT) {
+      d.flashT -= dt;
+      if (d.flashT <= 0) {
+        if (d.flashOn) { restoreEm(b.mats); d.flashOn = false; d.flashT = 0.065; }
+        else { setFlash(b.mats); d.flashOn = true; d.flashT = 0.09; }
+      }
+      d.burstT -= dt;
+      if (d.burstT <= 0 && t < T_MID) {
+        d.burstT = 0.15;
+        burst(new T.Vector3(b.pos.x + (Math.random() - 0.5) * 1.3, 1.1 + Math.random() * 1.9, b.pos.z + (Math.random() - 0.5) * 1.3),
+          Math.random() < 0.5 ? 0xb455ff : 0xffd84a, 6, 6, 0.18, 0.5, 5);
+      }
+    } else if (d.flashOn) { restoreEm(b.mats); d.flashOn = false; }
+    if (!d.mid && t >= T_MID) { d.mid = true; A.sfx('death'); }
+    if (!d.impact && t >= T_IMPACT) {
+      d.impact = true;
+      A.sfx('explode'); shake(1.05); flashOverlay(0.42, 0.55);
+      var ip = new T.Vector3(b.pos.x, 0.5, b.pos.z);
+      burst(ip, 0xb455ff, 26, 12, 0.26, 0.9, 5);
+      burst(ip, 0xffd84a, 18, 9, 0.22, 0.8, 4);
+      burst(ip, 0xffffff, 14, 7, 0.2, 0.7, 3);
+      addRingVisual({ x: b.pos.x, z: b.pos.z }, 0xb455ff, 11, 0.75);
+      addRingVisual({ x: b.pos.x, z: b.pos.z }, 0xffd84a, 7, 0.5);
+      if (ex.shards) for (var si = 0; si < ex.shards.length; si++) ex.shards[si].visible = false;
+    }
+
+    /* pose the model: stagger wobble → spin & tilt → fall flat on the floor */
+    poseHumanoid(m, { t: b.animT, walk: 0, walkPhase: 0 });
+    var gx = b.pos.x, gy = b.def.kind === 'dong' ? 0.15 : 0, gz = b.pos.z;
+    var rotY = b.yaw, rotZ = 0, bodyX = 0, bodyY = m.body.position.y;
+    if (t < T_MID) {
+      var k = t / T_MID;
+      var jit = (1 - k * 0.35) * 0.2;
+      gx += Math.sin(t * 47) * jit; gz += Math.cos(t * 39) * jit;
+      gy += Math.sin(t * 31) * 0.05;
+      rotZ = Math.sin(t * 24) * 0.15 * (1 - k * 0.3);
+      rotY = b.yaw + Math.sin(t * 17) * 0.22;
+      p.armL.rotation.z = 0.95 + Math.sin(t * 30) * 0.3;
+      p.armR.rotation.z = -0.95 - Math.sin(t * 27) * 0.3;
+      p.armL.rotation.x = -0.55 + Math.sin(t * 22) * 0.3;
+      p.armR.rotation.x = -0.55 + Math.cos(t * 19) * 0.3;
+      bodyX = -0.2 * k * k;
+      if (ex.ring) ex.ring.material.opacity = 0.42 + Math.sin(t * 30) * 0.15;
+    } else if (t < T_IMPACT) {
+      var k2 = (t - T_MID) / (T_IMPACT - T_MID);
+      d.spin += 15 * (1 - k2 * 0.8) * dt;
+      rotY = b.yaw + d.spin;
+      var e2 = k2 * k2 * (3 - 2 * k2);
+      bodyX = -(Math.PI / 2) * e2;
+      gy += 0.34 * Math.sin(k2 * Math.PI);
+      bodyY = 0.5 * e2 + m.body.position.y * (1 - e2);
+      rotZ = Math.sin(k2 * Math.PI) * 0.22;
+      p.armL.rotation.z = 1.15; p.armR.rotation.z = -1.15;
+      p.legL.rotation.x = 0.28; p.legR.rotation.x = -0.22;
+      if (ex.ring) ex.ring.material.opacity = Math.max(0, 0.42 * (1 - k2));
+    } else {
+      var k3 = clamp((t - T_IMPACT) / (T_END - T_IMPACT), 0, 1);
+      rotY = b.yaw + d.spin;
+      var settle = clamp((t - T_IMPACT) / 0.35, 0, 1);
+      bodyX = -Math.PI / 2 + 0.09 * Math.sin(settle * Math.PI) * (1 - k3);
+      bodyY = 0.52;
+      gy = (b.def.kind === 'dong' ? 0.15 : 0) * (1 - k3);
+      p.armL.rotation.z = 1.15 + 0.08 * Math.sin(t * 3); p.armR.rotation.z = -1.15 - 0.08 * Math.sin(t * 3);
+      p.legL.rotation.x = 0.25; p.legR.rotation.x = -0.18;
+      if (ex.ring) ex.ring.material.opacity = 0;
+    }
+    b.group.position.set(gx, gy, gz);
+    b.group.rotation.set(0, rotY, rotZ);
+    m.body.rotation.x = bodyX;
+    m.body.position.y = Math.max(0, bodyY);
+    m.body.position.z = 0;
+
+    if (t >= T_END) finishDongDefeat();
+  }
+
+  function updateDongDefeatCamera(dt) {
+    var d = dongDefeat; if (!d) return;
+    var b = d.b, t = d.t;
+    function sm(v) { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }
+    var zoom = sm(t / 1.0);
+    var pull = sm((t - 2.15) / 1.15);
+    var dist = 10.2 - 4.6 * zoom + 2.6 * pull;
+    var ang = d.ang + 0.6 + 0.35 * (t / d.dur);
+    var h = 5.4 - 2.4 * zoom + 1.2 * pull;
+    var lookY = 2.5 - 1.35 * sm((t - 0.95) / 1.15) + 0.15 * pull;
+    cam.shake = Math.max(0, cam.shake - dt * 2.6);
+    var sh = cam.shake * 0.5;
+    camera.position.set(
+      b.pos.x + Math.sin(ang) * dist + (Math.random() - 0.5) * sh,
+      h + (Math.random() - 0.5) * sh,
+      b.pos.z + Math.cos(ang) * dist + (Math.random() - 0.5) * sh
+    );
+    d.lastLook.set(b.pos.x, lookY, b.pos.z);
+    camera.lookAt(d.lastLook);
+  }
+
+  function finishDongDefeat() {
+    var d = dongDefeat; if (!d) return;
+    dongDefeat = null;
+    var b = d.b;
+    if (b) {
+      burst(new T.Vector3(b.pos.x, 0.7, b.pos.z), 0xd9b8ff, 22, 6, 0.22, 1.0, -1.5);
+      burst(new T.Vector3(b.pos.x, 0.7, b.pos.z), 0xffd84a, 14, 5, 0.2, 0.9, -1.5);
+      if (b.group.parent) b.group.parent.remove(b.group);
+      W.disposeGroup(b.group);
+      if (boss === b) boss = null;
+    }
+    /* 동현월드가 무너지며 남은 졸개들도 함께 소멸 */
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (e.alive) { e.alive = false; e.deadT = 0.4; e.windupT = 0; }
+    }
+    respawnQueue = [];
+    clearHazards();
+    el.bossBar.classList.add('hidden');
+    if (el.hud) el.hud.classList.remove('cine');
+    if (regionRT && regionRT.setCinematic) regionRT.setCinematic(false);
+    if (player) {
+      player.invuln = Math.max(player.invuln, 4);
+      if (player.dead) { player.dead = false; player.hp = Math.max(1, player.hp); }
+      player.model.body.rotation.x = 0; player.model.body.position.y = 0;
+    }
+    timeScale = 1; slowmoT = 0;
+    camBlend = { t: 0, dur: 0.7, pos: camera.position.clone(), look: d.lastLook.clone() };
+    narrThenEnding = false;
+    finalReward = d.reward;
+    if (d.reward && d.reward.exp) gainExp(d.reward.exp);
+    queueNarration('def_3');
+    saveGame();
+    A.sfx('portal');
+  }
+
+  /* ============================= NEXT-REGION PORTAL ============================= */
+  function spawnPortal() {
+    if (portal || !worldGroup || !regionDef) return;
+    var sp = regionDef.bossSpawn;
+    portal = W.buildPortal(sp.x, sp.z);
+    portal.t = 0;
+    worldGroup.add(portal.group);
+  }
+
+  function updatePortal(dt, t) {
+    if (!portal) return;
+    portal.t += dt;
+    portal.update(dt, t);
+    if (!player || player.dead || mode !== 'play' || paused || modalOpen || endingOpen || respawnOpen) return;
+    if (cut.active || dongDefeat || narrState.id || narrPending.length) return;
+    if (portal.t < 0.8) return;
+    if (S.region >= 3) return;
+    var sp = regionDef.bossSpawn;
+    if (dist2(player.pos.x, player.pos.z, sp.x, sp.z) <= PORTAL_RADIUS) warpPortal();
+  }
+
+  function warpPortal() {
+    if (S.region >= 3) return;
+    var next = S.region + 1;
+    if (S.unlocked.indexOf(next) < 0) S.unlocked.push(next);
+    saveGame();
+    A.sfx('portal');
+    flashOverlay(0.9, 0.55);
+    loadRegion(next);
+    if (player) { player.hp = player.maxHp; player.mp = player.maxMp; player.dead = false; player.invuln = 1.6; }
+    showToast('🌀 <b>' + regionDef.name + '</b>으로 이동했습니다', 'gold', 1800);
+  }
+
+  function updateBossRing(dt, t) {
+    if (!bossRing) return;
+    var st = 'hidden';
+    if (boss && boss.alive && !boss.introDone && !boss.active && !S.beaten[S.region]) {
+      st = regionKills() >= BOSS_GATE_KILLS ? 'ready' : 'locked';
+    }
+    bossRing.setState(st);
+    bossRing.update(dt, t);
   }
 
   function showRewardModal(bd, exp, gold, stones, drops, newUnlock, idx) {
@@ -2168,6 +2458,10 @@
     fx = [];
     if (worldGroup) { scene.remove(worldGroup); W.disposeGroup(worldGroup); worldGroup = null; }
     enemies = []; boss = null; timers = []; respawnQueue = [];
+    bossRing = null; bossGateInside = false; portal = null; dongDefeat = null; finalReward = null;
+    timeScale = 1; slowmoT = 0;
+    if (phaseWarnTimer) { clearTimeout(phaseWarnTimer); phaseWarnTimer = null; }
+    if (el.hud) el.hud.classList.remove('cine');
     el.bossBar.classList.add('hidden');
     el.warningBanner.classList.add('hidden');
     camCine = null;
@@ -2194,13 +2488,23 @@
     cam.yaw = 0; cam.pitch = 0.5; cam.dist = 9.8; cam.shake = 0;
     camCine = null; camBlend = null;
 
-    for (var i = 0; i < Math.min(5, regionDef.spawnPoints.length); i++) {
+    for (var i = 0; i < Math.min(6, regionDef.spawnPoints.length); i++) {
       var pt = regionDef.spawnPoints[i];
       spawnMob(regionDef.mobs[i % 2], false, new T.Vector3(pt[0], 0, pt[1]), i);
     }
     spawnMob(regionDef.elite, true, new T.Vector3(regionDef.eliteSpawn[0], 0, regionDef.eliteSpawn[1]), -1);
 
-    if (!S.beaten[idx]) spawnBoss();
+    if (!S.beaten[idx]) {
+      spawnBoss();
+      bossRing = W.buildBossRing(regionDef.bossSpawn.x, regionDef.bossSpawn.z, BOSS_TRIG_RADIUS);
+      bossRing.setState(regionKills() >= BOSS_GATE_KILLS ? 'ready' : 'locked');
+      worldGroup.add(bossRing.group);
+    } else if (idx < 3) {
+      /* already-cleared region: next-region portal is already waiting at the boss's original spawn */
+      spawnPortal();
+    }
+    bossGateInside = false;
+    if (player) { player.noDmgT = 0; player.regening = false; }
 
     A.playBgm(regionDef.bgm);
     updateQuest();
@@ -2232,19 +2536,31 @@
   function questText() {
     if (!S.beaten[S.region]) {
       var R = DS.REGIONS[S.region];
-      return (S.region + 1) + '지역 ' + R.name + '의 ' + R.boss.name + ' 처치';
+      var k = Math.min(regionKills(), BOSS_GATE_KILLS);
+      var prog = k >= BOSS_GATE_KILLS ? '보스 각성 가능! 원 안으로 진입' : '몬스터 ' + k + ' / ' + BOSS_GATE_KILLS;
+      return (S.region + 1) + '지역 ' + R.name + '의 ' + R.boss.name + ' 처치 — ' + prog;
     }
     for (var i = 0; i < 4; i++) {
       if (!S.beaten[i]) return (i + 1) + '지역 ' + DS.REGIONS[i].name + '의 ' + DS.REGIONS[i].boss.name + ' 처치';
     }
     return '동현월드 저지 완료! 자유 탐험 중';
   }
-  function updateQuest() { el.questText.textContent = questText(); }
+  function updateQuest() {
+    if (!el.questText) return;
+    if (!S.beaten[S.region]) {
+      var R = DS.REGIONS[S.region], k = regionKills(), ready = k >= BOSS_GATE_KILLS;
+      el.questText.innerHTML = '<span>' + (S.region + 1) + '지역 ' + R.name + ' · <b>' + R.boss.name + '</b> 처치</span>' +
+        '<span class="q-prog' + (ready ? ' ready' : '') + '">' + (ready ? '보스 각성 가능! 원 안으로 진입' : '몬스터 ' + Math.min(k, BOSS_GATE_KILLS) + ' / ' + BOSS_GATE_KILLS) + '</span>';
+    } else {
+      el.questText.textContent = questText();
+    }
+  }
 
   /* ============================= CAMERA ============================= */
   var _camPos = new T.Vector3(), _camLook = new T.Vector3();
   function updateCamera(dt) {
     if (!player) return;
+    if (dongDefeat) { updateDongDefeatCamera(dt); return; }
     if (cut.active) { updateCutsceneCamera(); return; }
     if (camCine) {
       camCine.t += dt;
@@ -2290,6 +2606,8 @@
     var p = player; if (!p) return;
     el.hpFill.style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%';
     el.hpText.textContent = Math.ceil(p.hp) + '/' + p.maxHp;
+    var hpBar = el.hpFill.parentNode;
+    if (hpBar) hpBar.classList.toggle('regen', !!(p.regening && !p.dead && p.hp < p.maxHp));
     el.mpFill.style.width = clamp(p.mp / p.maxMp * 100, 0, 100) + '%';
     el.mpText.textContent = Math.floor(p.mp) + '/' + p.maxMp;
     el.expFill.style.width = clamp(S.exp / DS.expNeed(S.level) * 100, 0, 100) + '%';
@@ -2950,7 +3268,15 @@
     var dt = raw * timeScale;
     if (slowmoT > 0) { slowmoT -= raw; if (slowmoT <= 0) timeScale = 1; }
     if (!paused) {
-      if (cut.active) {
+      if (dongDefeat) {
+        /* Dr. Dong defeat cinematic: world freezes, camera zooms onto him while he staggers and falls */
+        gameTime += raw;
+        S.playTime += raw;
+        updateParticles(raw);
+        updateFx(raw);
+        updateDongDefeat(raw);
+        if (regionRT && regionRT.update) regionRT.update(raw, gameTime);
+      } else if (cut.active) {
         /* narration cutscene: the world holds its pose while the cinematic camera stages 승훈 → boss */
         updateCutscene(raw);
       } else {
@@ -2965,10 +3291,12 @@
         updatePlayer(dt);
         updateEnemies(dt);
         updateBoss(dt);
+        updateBossRing(dt, gameTime);
         if (regionRT && regionRT.update) regionRT.update(dt, gameTime);
         updateRespawns(dt);
+        updatePortal(dt, gameTime);
       }
-      if (player.dead && !respawnOpen && !modalOpen && player.deathT > 0.9) showRespawnModal();
+      if (!dongDefeat && player.dead && !respawnOpen && !modalOpen && player.deathT > 0.9) showRespawnModal();
     }
     narrTick();
     updateCamera(raw);
@@ -3015,7 +3343,19 @@
     narr: function () { return { active: narrState.id, pending: narrPending.slice(), seen: narrSeen.slice(), hold: narrHold, thenEnding: narrThenEnding, typing: narrState.typing }; },
     narrText: function () { return el.narrText ? el.narrText.textContent : ''; },
     narrNext: narrNext, narrSkip: narrSkip, queueNarration: queueNarration,
-    clearNarr: function () { narrSeen = []; saveNarrSeen(); narrClear(); }
+    clearNarr: function () { narrSeen = []; saveNarrSeen(); narrClear(); },
+    regionKills: function () { return S.regionKills.slice(); },
+    setKills: function (n, reg) { var i = reg != null ? reg : S.region; S.regionKills[i] = Math.max(0, n | 0); updateQuest(); },
+    killMob: function (i) { var e = enemies[i || 0]; if (e && e.alive) dealDamageToEnemy(e, 999999, false); },
+    ringState: function () { return bossRing ? bossRing.state() : 'none'; },
+    portalInfo: function () { return portal ? { x: regionDef.bossSpawn.x, z: regionDef.bossSpawn.z, t: portal.t || 0 } : null; },
+    defeatInfo: function () { return dongDefeat ? { t: dongDefeat.t, dur: dongDefeat.dur, impact: dongDefeat.impact, mid: dongDefeat.mid } : null; },
+    finalRewardPending: function () { return !!finalReward; },
+    hudCine: function () { return !!(el.hud && el.hud.classList.contains('cine')); },
+    questHTML: function () { return el.questText ? el.questText.innerHTML : ''; },
+    bossIntroDone: function () { return !!(boss && boss.introDone); },
+    bossActive: function () { return !!(boss && boss.active); },
+    hurtPlayerNoReset: function (n) { if (player) { player.hp = Math.max(0, player.hp - n); } }
   };
 
   /* ============================= BOOT ============================= */

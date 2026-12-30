@@ -503,6 +503,179 @@ DS.W = (function () {
     return g;
   }
 
+  /* ============================= BOSS GATE RING & NEXT-REGION PORTAL ============================= */
+  /* White-on-transparent rune dial texture (tinted by material.color) */
+  function runeTex() {
+    return canvasTex(512, 512, function (c, w, h) {
+      var cx = w / 2, cy = h / 2;
+      c.clearRect(0, 0, w, h);
+      c.strokeStyle = '#ffffff'; c.fillStyle = '#ffffff';
+      c.globalAlpha = 0.85; c.lineWidth = 4;
+      c.beginPath(); c.arc(cx, cy, 238, 0, Math.PI * 2); c.stroke();
+      c.lineWidth = 2.5;
+      c.beginPath(); c.arc(cx, cy, 224, 0, Math.PI * 2); c.stroke();
+      c.setLineDash([14, 10]);
+      c.beginPath(); c.arc(cx, cy, 148, 0, Math.PI * 2); c.stroke();
+      c.setLineDash([]);
+      for (var i = 0; i < 12; i++) {
+        var a = i / 12 * Math.PI * 2;
+        var rx = cx + Math.cos(a) * 186, ry = cy + Math.sin(a) * 186;
+        c.save(); c.translate(rx, ry); c.rotate(a + Math.PI / 2);
+        c.lineWidth = 4; c.globalAlpha = 0.95;
+        var kind = i % 6;
+        c.beginPath();
+        if (kind === 0) { c.moveTo(0, -18); c.lineTo(-13, 16); c.lineTo(13, 16); c.closePath(); c.stroke(); }
+        else if (kind === 1) { c.moveTo(0, -18); c.lineTo(0, 18); c.moveTo(-12, -6); c.lineTo(12, -6); c.moveTo(-12, 8); c.lineTo(12, 8); c.stroke(); }
+        else if (kind === 2) { c.moveTo(-12, -16); c.lineTo(12, 0); c.lineTo(-12, 16); c.moveTo(-12, -16); c.lineTo(-12, 16); c.stroke(); }
+        else if (kind === 3) { c.rect(-12, -12, 24, 24); c.moveTo(-12, -12); c.lineTo(12, 12); c.stroke(); }
+        else if (kind === 4) { c.moveTo(0, -18); c.lineTo(14, 0); c.lineTo(0, 18); c.lineTo(-14, 0); c.closePath(); c.stroke(); c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); c.fill(); }
+        else { c.moveTo(-14, 14); c.lineTo(-4, -18); c.lineTo(4, 10); c.lineTo(14, -12); c.stroke(); }
+        c.restore();
+      }
+      /* center sigil: triple triangle + core circle */
+      c.globalAlpha = 0.75; c.lineWidth = 3;
+      for (var s = 0; s < 3; s++) {
+        c.beginPath();
+        for (var p = 0; p < 3; p++) {
+          var pa = -Math.PI / 2 + s * Math.PI * 2 / 3 + p * Math.PI * 2 / 3;
+          var px = cx + Math.cos(pa) * 88, py = cy + Math.sin(pa) * 88;
+          if (p === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.closePath(); c.stroke();
+      }
+      c.beginPath(); c.arc(cx, cy, 30, 0, Math.PI * 2); c.stroke();
+    });
+  }
+
+  /* Glowing 3D floor ring at the boss spawn: 'locked' (dim crimson-gray) | 'ready' (bright pulsing gold/red) | 'hidden' */
+  function buildBossRing(x, z, R) {
+    R = R || 3.1;
+    var g = new T.Group();
+    g.position.set(x, 0.075, z);
+    function flat(geo, mat, sx, y) {
+      var m = mesh(geo, mat, sx, sx, 1, 0, y || 0, 0);
+      m.rotation.x = -Math.PI / 2; g.add(m); return m;
+    }
+    var discMat = new T.MeshBasicMaterial({ color: 0x2c161c, transparent: true, opacity: 0.18, side: T.DoubleSide, depthWrite: false });
+    var disc = flat(G.circle, discMat, R * 0.95, 0);
+    var outerMat = new T.MeshBasicMaterial({ color: 0x8a5a64, transparent: true, opacity: 0.34, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending });
+    var outer = flat(G.ring, outerMat, R, 0.012);
+    var midMat = new T.MeshBasicMaterial({ color: 0x6a3c46, transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending });
+    var mid = flat(G.ring, midMat, R * 0.72, 0.018);
+    var rimMat = new T.MeshBasicMaterial({ color: 0x7a4e58, transparent: true, opacity: 0.36, blending: T.AdditiveBlending, depthWrite: false });
+    var rim = mesh(G.torus, rimMat, R, R, R * 0.7, 0, 0.05, 0); rim.rotation.x = Math.PI / 2; g.add(rim);
+    var runeMat = new T.MeshBasicMaterial({ map: runeTex(), color: 0x8a6068, transparent: true, opacity: 0.28, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending });
+    var runes = flat(G.plane, runeMat, R * 2.04, 0.024);
+    g.visible = false;
+    var state = 'hidden';
+    function setState(s) {
+      if (s === state) return;
+      state = s;
+      g.visible = s !== 'hidden';
+    }
+    function update(dt, t) {
+      if (!g.visible) return;
+      if (state === 'ready') {
+        var pulse = 0.5 + 0.5 * Math.sin(t * 4.2);
+        outerMat.color.setHex(0xffd35a); outerMat.opacity = 0.7 + pulse * 0.3;
+        rimMat.color.setHex(0xffc84a); rimMat.opacity = 0.5 + pulse * 0.45;
+        midMat.color.setHex(0xff4d5e); midMat.opacity = 0.42 + pulse * 0.38;
+        discMat.color.setHex(0xff5a3c); discMat.opacity = 0.13 + pulse * 0.13;
+        runeMat.color.setHex(0xffe08a); runeMat.opacity = 0.58 + pulse * 0.38;
+        var os = R * (1 + 0.045 * pulse), ms = R * 0.72 * (1.06 - 0.06 * pulse);
+        outer.scale.set(os, os, 1); mid.scale.set(ms, ms, 1);
+        runes.rotation.z -= dt * 0.28;
+      } else {
+        var br = 0.5 + 0.5 * Math.sin(t * 1.5);
+        outerMat.color.setHex(0x8a5a64); outerMat.opacity = 0.26 + br * 0.1;
+        rimMat.color.setHex(0x7a4e58); rimMat.opacity = 0.3;
+        midMat.color.setHex(0x6a3c46); midMat.opacity = 0.18 + br * 0.06;
+        discMat.color.setHex(0x2c161c); discMat.opacity = 0.18;
+        runeMat.color.setHex(0x8a6068); runeMat.opacity = 0.24 + br * 0.07;
+        outer.scale.set(R, R, 1); mid.scale.set(R * 0.72, R * 0.72, 1);
+        runes.rotation.z += dt * 0.05;
+      }
+    }
+    return { group: g, setState: setState, update: update, state: function () { return state; } };
+  }
+
+  /* Swirling vortex texture for the next-region portal */
+  function vortexTex() {
+    return canvasTex(256, 256, function (c, w, h) {
+      var cx = w / 2, cy = h / 2;
+      c.fillStyle = '#05010e'; c.fillRect(0, 0, w, h);
+      var gr = c.createRadialGradient(cx, cy, 4, cx, cy, 126);
+      gr.addColorStop(0, 'rgba(255,240,200,0.95)');
+      gr.addColorStop(0.18, 'rgba(200,140,255,0.85)');
+      gr.addColorStop(0.55, 'rgba(105,45,220,0.55)');
+      gr.addColorStop(1, 'rgba(16,4,40,0)');
+      c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      c.lineCap = 'round';
+      for (var i = 0; i < 5; i++) {
+        c.strokeStyle = i % 2 ? 'rgba(255,215,120,0.75)' : 'rgba(190,130,255,0.8)';
+        c.lineWidth = 6 - i * 0.7;
+        c.beginPath();
+        var a0 = i * Math.PI * 2 / 5;
+        for (var s = 0; s <= 40; s++) {
+          var k = s / 40;
+          var a = a0 + k * Math.PI * 2.4;
+          var r = 10 + k * 108;
+          var x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+          if (s === 0) c.moveTo(x, y); else c.lineTo(x, y);
+        }
+        c.stroke();
+      }
+      c.fillStyle = '#ffffff';
+      for (var st = 0; st < 26; st++) {
+        var sa = Math.random() * Math.PI * 2, sr = 20 + Math.random() * 96;
+        c.globalAlpha = 0.5 + Math.random() * 0.5;
+        c.beginPath(); c.arc(cx + Math.cos(sa) * sr, cy + Math.sin(sa) * sr, 1.2 + Math.random() * 1.2, 0, Math.PI * 2); c.fill();
+      }
+      c.globalAlpha = 1;
+    });
+  }
+
+  /* Glowing next-region portal: rotating torus rings + shimmering vortex + ground glow + bobbing */
+  function buildPortal(x, z) {
+    var g = new T.Group(); g.position.set(x, 0, z);
+    var inner = new T.Group(); inner.position.y = 2.05; g.add(inner);
+    var ringMat = new T.MeshBasicMaterial({ color: 0xc37bff, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, fog: false });
+    var ring = mesh(G.torus, ringMat, 1.5, 1.5, 1.5, 0, 0, 0); inner.add(ring);
+    var ring2Mat = new T.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.8, blending: T.AdditiveBlending, depthWrite: false, fog: false });
+    var ring2 = mesh(G.torus, ring2Mat, 1.2, 1.2, 1.2, 0, 0, 0); inner.add(ring2);
+    var vortexMat = new T.MeshBasicMaterial({ map: vortexTex(), transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false });
+    var vortex = new T.Mesh(new T.CircleGeometry(1, 40), vortexMat); vortex.scale.set(1.42, 1.42, 1); inner.add(vortex);
+    var coreMat = new T.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false, fog: false });
+    var core = mesh(G.sphere, coreMat, 0.5, 0.5, 0.5, 0, 0, 0.05); inner.add(core);
+    var glowMat = new T.MeshBasicMaterial({ color: 0x9a4dff, transparent: true, opacity: 0.32, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false });
+    var glow = mesh(G.circle, glowMat, 2.7, 2.7, 1, 0, 0.06, 0); glow.rotation.x = -Math.PI / 2; g.add(glow);
+    var grMat = new T.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.8, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false });
+    var gr = mesh(G.ring, grMat, 1.55, 1.55, 1, 0, 0.07, 0); gr.rotation.x = -Math.PI / 2; g.add(gr);
+    var beamMat = new T.MeshBasicMaterial({ color: 0xb455ff, transparent: true, opacity: 0.14, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false });
+    var beam = new T.Mesh(new T.CylinderGeometry(1.0, 1.35, 7.5, 20, 1, true), beamMat); beam.position.y = 3.9; g.add(beam);
+    var light = new T.PointLight(0xc37bff, 1.5, 16); light.position.set(0, 2.4, 0); g.add(light);
+    return {
+      group: g,
+      update: function (dt, t) {
+        inner.position.y = 2.05 + Math.sin(t * 1.6) * 0.14;
+        ring.rotation.z += dt * 0.9;
+        ring2.rotation.z -= dt * 1.4;
+        vortex.rotation.z -= dt * 2.4;
+        var pulse = 0.5 + 0.5 * Math.sin(t * 3.1);
+        ringMat.opacity = 0.75 + pulse * 0.25;
+        ring2Mat.opacity = 0.55 + (1 - pulse) * 0.4;
+        vortexMat.opacity = 0.8 + pulse * 0.2;
+        coreMat.opacity = 0.35 + pulse * 0.4;
+        core.scale.setScalar(0.45 + pulse * 0.16);
+        glowMat.opacity = 0.24 + pulse * 0.14;
+        grMat.opacity = 0.55 + pulse * 0.35;
+        var gs = 1.55 + pulse * 0.12; gr.scale.set(gs, gs, 1);
+        beamMat.opacity = 0.1 + pulse * 0.07;
+        light.intensity = 1.2 + pulse * 0.5;
+      }
+    };
+  }
+
   /* ============================= REGION BUILDERS ============================= */
   var C = { x: function (v, a, b) { return Math.max(a, Math.min(b, v)); } };
 
@@ -873,6 +1046,10 @@ DS.W = (function () {
         if (len > 18.5) { p.x = p.x / len * 18.5; p.z = p.z / len * 18.5; }
       },
       applyEnding: applyEnding,
+      /* hide orbiting desks/books during cinematic shots so nothing blocks the camera */
+      setCinematic: function (on) {
+        for (var fi = 0; fi < floaters.length; fi++) floaters[fi].g.visible = !on;
+      },
       update: function (dt, t) {
         swirl.rotation.z += dt * 0.8; swirl2.rotation.z -= dt * 0.5;
         pGlowM.opacity = 0.2 + Math.sin(t * 3.2) * 0.1;
@@ -902,7 +1079,7 @@ DS.W = (function () {
       elite: { name: '우두머리 잔디 슬라임', style: 'blob', colors: { primary: 0x3fa838, eyes: 0xffe066 }, hp: 300, atk: 18, speed: 3.0, radius: 1.25, range: 2.6, atkCd: 2.4, exp: 80, scale: 1.6 },
       spawnPoints: [[-18, 4], [18, 6], [-12, -6], [14, -8], [-22, -2], [22, 0], [0, -4], [8, 12], [-9, 12]],
       eliteSpawn: [20, -12],
-      eliteRespawn: 26, mobRespawn: 7
+      eliteRespawn: 26, mobRespawn: 4
     },
     {
       id: 1, name: '교무실', short: '교무실', sub: '제2지역 · 심야의 교무실', icon: '🏢',
@@ -917,7 +1094,7 @@ DS.W = (function () {
       elite: { name: '부장급 서류 괴물', style: 'blob', colors: { primary: 0xd8d0b8, eyes: 0xff3d5e }, hp: 560, atk: 30, speed: 3.2, radius: 1.25, range: 2.6, atkCd: 2.4, exp: 130, scale: 1.65 },
       spawnPoints: [[-14, 6], [14, 8], [-10, -8], [12, -9], [-16, -2], [17, 0], [0, 2], [6, 10], [-7, 10]],
       eliteSpawn: [15, -10],
-      eliteRespawn: 28, mobRespawn: 7
+      eliteRespawn: 28, mobRespawn: 4
     },
     {
       id: 2, name: '교장실', short: '교장실', sub: '제3지역 · 황금의 교장실', icon: '👑',
@@ -932,7 +1109,7 @@ DS.W = (function () {
       elite: { name: '황금 거상', style: 'crystal', colors: { primary: 0xffd35a, glow: 0x8a5f10 }, hp: 800, atk: 42, speed: 3.3, radius: 1.35, range: 2.8, atkCd: 2.4, exp: 190, scale: 1.7 },
       spawnPoints: [[-12, 6], [12, 7], [-9, -8], [10, -9], [-14, -1], [14, 1], [0, 1], [6, 9], [-6, 9]],
       eliteSpawn: [13, -9],
-      eliteRespawn: 30, mobRespawn: 7
+      eliteRespawn: 30, mobRespawn: 4
     },
     {
       id: 3, name: '2학년 2반', short: '2학년 2반', sub: '최종지역 · 무너진 교실', icon: '🌌',
@@ -947,7 +1124,7 @@ DS.W = (function () {
       elite: { name: '거대 균열 파편', style: 'crystal', colors: { primary: 0xc17bff, glow: 0x7a2cff }, hp: 1000, atk: 54, speed: 3.6, radius: 1.4, range: 2.8, atkCd: 2.4, exp: 240, scale: 1.8 },
       spawnPoints: [[-11, 5], [11, 6], [-8, -8], [9, -8], [-13, -1], [13, 1], [0, 2], [6, 9], [-6, 9]],
       eliteSpawn: [12, -8],
-      eliteRespawn: 30, mobRespawn: 7
+      eliteRespawn: 30, mobRespawn: 4
     }
   ];
 
@@ -974,6 +1151,7 @@ DS.W = (function () {
     skyDome: skyDome, windowTex: windowTex, signTex: signTex, starField: starField,
     buildHumanoid: buildHumanoid, buildBlob: buildBlob, buildCrystal: buildCrystal, buildDrone: buildDrone,
     buildBoss: buildBoss, buildMobModel: buildMobModel,
-    teleCircle: teleCircle, teleCone: teleCone, teleRect: teleRect
+    teleCircle: teleCircle, teleCone: teleCone, teleRect: teleRect,
+    buildBossRing: buildBossRing, buildPortal: buildPortal
   };
 })();

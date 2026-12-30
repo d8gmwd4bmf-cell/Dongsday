@@ -124,6 +124,8 @@
   .bar{position:relative;height:12px;border-radius:8px;background:rgba(0,0,0,0.55);overflow:hidden;border:1px solid rgba(255,255,255,0.12)}
   .bar i{position:absolute;left:0;top:0;bottom:0;width:50%;border-radius:7px;transition:width .18s}
   .bar.hp i{background:linear-gradient(90deg,#ff3d5a,#ff8b6b)}
+  .bar.hp{transition:border-color .25s, box-shadow .25s}
+  .bar.hp.regen{border-color:rgba(125,255,176,0.6);animation:hpRegenPulse 1.2s ease-in-out infinite}
   .bar.mp i{background:linear-gradient(90deg,#3c7dff,#5fd8ff)}
   .bar.exp{height:5px;border-radius:5px;margin-top:1px}
   .bar.exp i{background:linear-gradient(90deg,#f6c453,#fff0a8)}
@@ -136,9 +138,11 @@
   #btnEquip:active{transform:scale(0.94);filter:brightness(1.12)}
   #btnEquip .eq-ico{font-size:19px;line-height:1}
 
-  #questBox{margin-top:6px;align-self:flex-start;display:flex;align-items:center;gap:7px;background:rgba(16,11,34,0.8);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:5px 10px;font-size:12.5px;max-width:calc(100% - 8px)}
+  #questBox{margin-top:6px;align-self:flex-start;display:flex;align-items:center;flex-wrap:wrap;gap:3px 7px;background:rgba(16,11,34,0.8);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:5px 10px;font-size:12.5px;max-width:calc(100% - 8px)}
   .q-label{font-family:var(--f-head);color:var(--gold);font-size:11.5px;letter-spacing:0.06em;flex:0 0 auto}
-  #questText{color:#f4eefe;line-height:1.3}
+  #questText{color:#f4eefe;line-height:1.3;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+  #questText .q-prog{font-family:var(--f-head);font-weight:800;font-size:11.5px;letter-spacing:0.02em;padding:1px 8px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);color:#d9cff0;white-space:nowrap}
+  #questText .q-prog.ready{background:linear-gradient(180deg,#ffe08a,#e8a52c);border-color:#fff0b8;color:#241505;text-shadow:0 1px 0 rgba(255,255,255,0.35);box-shadow:0 0 12px rgba(246,196,83,0.55);animation:qReadyPulse 0.9s ease-in-out infinite alternate}
 
   #bossBar{position:fixed;left:50%;transform:translateX(-50%);top:calc(186px + var(--safe-t));width:min(440px, 90vw);z-index:12;pointer-events:none;transition:opacity .3s}
   .boss-head{display:flex;justify-content:space-between;align-items:baseline;padding:0 4px 2px;font-family:var(--f-head);font-size:15px;text-shadow:0 1px 4px #000, 0 0 12px rgba(255,60,80,0.6);color:#ffe9ec}
@@ -386,6 +390,8 @@
   @keyframes bannerIn{0%{opacity:0;transform:translateY(10px) scale(0.96)}12%{opacity:1;transform:translateY(0) scale(1)}82%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
   @keyframes warnPulse{from{filter:brightness(1);transform:scale(1)}to{filter:brightness(1.25);transform:scale(1.02)}}
   @keyframes endLine{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes qReadyPulse{from{filter:brightness(1);transform:scale(1)}to{filter:brightness(1.18);transform:scale(1.04)}}
+  @keyframes hpRegenPulse{0%,100%{box-shadow:0 0 5px rgba(91,224,149,0.22)}50%{box-shadow:0 0 15px rgba(125,255,176,0.7)}}
   @keyframes shakeX{0%,100%{transform:translate(0)}25%{transform:translate(-3px,1px)}50%{transform:translate(3px,-1px)}75%{transform:translate(-2px,-1px)}}
   .shake{animation:shakeX .22s linear}
 
