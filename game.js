@@ -2208,21 +2208,26 @@
   /* ============================= PROGRESSION ============================= */
   function gainExp(n) {
     S.exp += Math.round(n);
+    var hpRatio = player.maxHp > 0 ? Math.max(0, Math.min(1, player.hp / player.maxHp)) : 1;
+    var mpRatio = player.maxMp > 0 ? Math.max(0, Math.min(1, player.mp / player.maxMp)) : 1;
     var leveled = false;
     while (S.exp >= DS.expNeed(S.level)) {
       S.exp -= DS.expNeed(S.level);
       S.level++;
       leveled = true;
     }
-    if (leveled) onLevelUp();
+    if (leveled) onLevelUp(hpRatio, mpRatio);
   }
-  function onLevelUp() {
-    refreshStats(true);
+  function onLevelUp(hpRatio, mpRatio) {
+    var hadHp = player.hp > 0;
+    refreshStats(false);
+    player.hp = Math.min(player.maxHp, Math.max(hadHp ? 1 : 0, Math.round(hpRatio * player.maxHp)));
+    player.mp = Math.min(player.maxMp, Math.max(0, Math.round(mpRatio * player.maxMp)));
     A.sfx('levelup');
     addFxPillar(new T.Vector3(player.pos.x, 0, player.pos.z), 0xffd84a, 1.1, 18);
     burst(new T.Vector3(player.pos.x, 1.4, player.pos.z), 0xffd84a, 18, 7, 0.22, 0.9, 6);
     flashOverlay(0.25, 0.5);
-    showToast('⭐ LEVEL UP!  <b>Lv.' + S.level + '</b>  —  체력·공격력 상승, 전체 회복!', 'gold', 2400);
+    showToast('⭐ LEVEL UP!  <b>Lv.' + S.level + '</b>  —  체력·공격력 상승!', 'gold', 2400);
     saveGame();
   }
 
