@@ -6,8 +6,8 @@ DS.CLASSES = {
     id: 'warrior', name: '전사', icon: '⚔️', weaponType: 'sword',
     tag: '근접 폭딜 · 최고 체력',
     desc: '세마고 최강의 체력을 자랑하는 근접 전사. 대검을 휘둘러 적을 베고, 방패 돌진과 회오리로 적들을 쓸어버린다.',
-    base: { hp: 240, mp: 70, atk: 23, def: 10, range: 3.1, atkCd: 0.72, speed: 6.1, crit: 0.08, mpRegen: 3.0 },
-    growth: { hp: 28, mp: 5, atk: 3.5, def: 1.8 },
+    base: { hp: 80, mp: 70, atk: 23, def: 10, range: 3.1, atkCd: 0.72, speed: 6.1, crit: 0.08, mpRegen: 3.0 },
+    growth: { hp: 9, mp: 5, atk: 3.5, def: 1.8 },
     colors: { skin: 0xf0c8a0, primary: 0xb9c7db, secondary: 0x5a6a86, pants: 0x2c3245, shoes: 0x1a1c28, cape: 0xc22030, weapon: 0xe8eef7, hair: 0x3a2c26 },
     skills: [
       { id: 'charge', name: '방패 돌진', icon: '🛡️', cost: 21, cd: 6, desc: '전방으로 돌진하며 적을 들이받아 공격력 190% 피해를 줍니다. 돌진 중 잠시 무적.' },
@@ -19,8 +19,8 @@ DS.CLASSES = {
     id: 'mage', name: '마법사', icon: '🔮', weaponType: 'staff',
     tag: '원거리 폭발 · 광역 마법',
     desc: '차원 균열의 마력을 다루는 마법사. 원거리 마력탄을 쏘고, 운석과 얼음 폭발로 적을 쓸어버린다.',
-    base: { hp: 150, mp: 120, atk: 28, def: 4, range: 11.5, atkCd: 0.95, speed: 6.0, crit: 0.07, mpRegen: 7.0 },
-    growth: { hp: 17, mp: 12, atk: 4.3, def: 0.9 },
+    base: { hp: 50, mp: 120, atk: 28, def: 4, range: 11.5, atkCd: 0.95, speed: 6.0, crit: 0.07, mpRegen: 7.0 },
+    growth: { hp: 6, mp: 12, atk: 4.3, def: 0.9 },
     colors: { skin: 0xf2cfae, primary: 0x6a3fd0, secondary: 0x3b1f86, pants: 0x2a1d52, shoes: 0x1c1238, cape: 0x9a5bff, weapon: 0xffe08a, hair: 0xd8d0ff },
     skills: [
       { id: 'meteor', name: '운석 낙하', icon: '☄️', cost: 37, cd: 7, desc: '가장 가까운 적의 위치에 거대한 운석을 떨어뜨려 공격력 230% 피해를 줍니다.' },
@@ -32,8 +32,8 @@ DS.CLASSES = {
     id: 'archer', name: '궁수', icon: '🏹', weaponType: 'bow',
     tag: '원거리 속사 · 높은 치명타',
     desc: '빠른 화살로 적을 꿰뚫는 궁수. 연사와 관통 사격, 민첩한 회피로 유리한 거리를 유지한다.',
-    base: { hp: 170, mp: 85, atk: 24, def: 5.5, range: 12, atkCd: 0.58, speed: 6.7, crit: 0.16, mpRegen: 4.5 },
-    growth: { hp: 20, mp: 7, atk: 3.7, def: 1.1 },
+    base: { hp: 57, mp: 85, atk: 24, def: 5.5, range: 12, atkCd: 0.58, speed: 6.7, crit: 0.16, mpRegen: 4.5 },
+    growth: { hp: 7, mp: 7, atk: 3.7, def: 1.1 },
     colors: { skin: 0xf0c8a0, primary: 0x2f7d4a, secondary: 0x1d4d2e, pants: 0x3a2e22, shoes: 0x241a12, cape: 0x4fae6d, weapon: 0xc8913f, hair: 0x4a3122 },
     skills: [
       { id: 'multishot', name: '멀티샷', icon: '🎯', cost: 21, cd: 5, desc: '부채꼴로 화살 5발을 퍼붓습니다. 각 공격력 80% 피해.' },
