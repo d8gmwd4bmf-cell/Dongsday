@@ -10,9 +10,9 @@ DS.CLASSES = {
     growth: { hp: 28, mp: 5, atk: 3.5, def: 1.8 },
     colors: { skin: 0xf0c8a0, primary: 0xb9c7db, secondary: 0x5a6a86, pants: 0x2c3245, shoes: 0x1a1c28, cape: 0xc22030, weapon: 0xe8eef7, hair: 0x3a2c26 },
     skills: [
-      { id: 'charge', name: '방패 돌진', icon: '🛡️', cost: 32, cd: 6, desc: '전방으로 돌진하며 적을 들이받아 공격력 190% 피해를 줍니다. 돌진 중 잠시 무적.' },
-      { id: 'whirl', name: '회오리 베기', icon: '🌀', cost: 44, cd: 8, desc: '주변의 모든 적을 크게 베어 공격력 150% 피해를 줍니다.' },
-      { id: 'warcry', name: '투지의 함성', icon: '📣', cost: 40, cd: 15, desc: '체력을 35% 회복하고 8초간 공격력이 40% 증가합니다.' }
+      { id: 'charge', name: '방패 돌진', icon: '🛡️', cost: 21, cd: 6, desc: '전방으로 돌진하며 적을 들이받아 공격력 190% 피해를 줍니다. 돌진 중 잠시 무적.' },
+      { id: 'whirl', name: '회오리 베기', icon: '🌀', cost: 29, cd: 8, desc: '주변의 모든 적을 크게 베어 공격력 150% 피해를 줍니다.' },
+      { id: 'warcry', name: '투지의 함성', icon: '📣', cost: 27, cd: 15, desc: '체력을 35% 회복하고 8초간 공격력이 40% 증가합니다.' }
     ]
   },
   mage: {
@@ -23,9 +23,9 @@ DS.CLASSES = {
     growth: { hp: 17, mp: 12, atk: 4.3, def: 0.9 },
     colors: { skin: 0xf2cfae, primary: 0x6a3fd0, secondary: 0x3b1f86, pants: 0x2a1d52, shoes: 0x1c1238, cape: 0x9a5bff, weapon: 0xffe08a, hair: 0xd8d0ff },
     skills: [
-      { id: 'meteor', name: '운석 낙하', icon: '☄️', cost: 56, cd: 7, desc: '가장 가까운 적의 위치에 거대한 운석을 떨어뜨려 공격력 230% 피해를 줍니다.' },
-      { id: 'frost', name: '서리 폭발', icon: '❄️', cost: 48, cd: 9, desc: '주변에 얼음 파동을 퍼뜨려 공격력 120% 피해를 주고 적을 3초간 둔화시킵니다.' },
-      { id: 'barrier', name: '비전 방벽', icon: '🔵', cost: 44, cd: 16, desc: '6초간 최대 체력의 35%만큼 피해를 흡수하는 방벽을 칩니다.' }
+      { id: 'meteor', name: '운석 낙하', icon: '☄️', cost: 37, cd: 7, desc: '가장 가까운 적의 위치에 거대한 운석을 떨어뜨려 공격력 230% 피해를 줍니다.' },
+      { id: 'frost', name: '서리 폭발', icon: '❄️', cost: 32, cd: 9, desc: '주변에 얼음 파동을 퍼뜨려 공격력 120% 피해를 주고 적을 3초간 둔화시킵니다.' },
+      { id: 'barrier', name: '비전 방벽', icon: '🔵', cost: 29, cd: 16, desc: '6초간 최대 체력의 35%만큼 피해를 흡수하는 방벽을 칩니다.' }
     ]
   },
   archer: {
@@ -36,9 +36,9 @@ DS.CLASSES = {
     growth: { hp: 20, mp: 7, atk: 3.7, def: 1.1 },
     colors: { skin: 0xf0c8a0, primary: 0x2f7d4a, secondary: 0x1d4d2e, pants: 0x3a2e22, shoes: 0x241a12, cape: 0x4fae6d, weapon: 0xc8913f, hair: 0x4a3122 },
     skills: [
-      { id: 'multishot', name: '멀티샷', icon: '🎯', cost: 32, cd: 5, desc: '부채꼴로 화살 5발을 퍼붓습니다. 각 공격력 80% 피해.' },
-      { id: 'pierce', name: '관통 사격', icon: '➡️', cost: 44, cd: 7, desc: '모든 적을 꿰뚫는 강력한 화살을 발사해 공격력 240% 피해를 줍니다.' },
-      { id: 'flip', name: '회피 기동', icon: '🤸', cost: 28, cd: 8, desc: '뒤로 공중제비를 돌며 0.6초간 무적 상태로 거리를 벌립니다.' }
+      { id: 'multishot', name: '멀티샷', icon: '🎯', cost: 21, cd: 5, desc: '부채꼴로 화살 5발을 퍼붓습니다. 각 공격력 80% 피해.' },
+      { id: 'pierce', name: '관통 사격', icon: '➡️', cost: 29, cd: 7, desc: '모든 적을 꿰뚫는 강력한 화살을 발사해 공격력 240% 피해를 줍니다.' },
+      { id: 'flip', name: '회피 기동', icon: '🤸', cost: 19, cd: 8, desc: '뒤로 공중제비를 돌며 0.6초간 무적 상태로 거리를 벌립니다.' }
     ]
   }
 };
