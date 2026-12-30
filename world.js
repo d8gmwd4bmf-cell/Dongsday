@@ -859,7 +859,17 @@ DS.W = (function () {
     var pWarm = new T.PointLight(0xffc48a, 0.85, 40); pWarm.position.set(0, 10, 8); g.add(pWarm);
 
     return {
-      clamp: function (p) { p.x = C.x(p.x, -20, 20); p.z = C.x(p.z, -13, 13); },
+      /* walkable area = the whole teachers' office (floor 64×44). Wall inner faces are at x=±31.5, z=±21.5
+         (1-thick walls centred on x=±32 / z=±22). Keep the body radius m (default 0.7 = player) clear of the
+         wall so the player can walk right up to the visible walls without clipping outside or hitting invisible walls. */
+      clamp: function (p, r) {
+        var m = (r == null ? 0.7 : r);
+        p.x = C.x(p.x, -31.5 + m, 31.5 - m);
+        p.z = C.x(p.z, -21.5 + m, 21.5 - m);
+      },
+      /* keep the chase camera inside the room (0.5 inside the inner wall faces) so it never slips behind a wall */
+      clampCam: function (p) { p.x = C.x(p.x, -31.0, 31.0); p.z = C.x(p.z, -21.0, 21.0); },
+      bounds: { shape: 'rect', halfW: 31.5, halfD: 21.5, margin: 0.7 },
       update: function (dt, t) {
         riftM.opacity = 0.68 + Math.sin(t * 4) * 0.22;
         rr.rotation.z += dt * 0.6; rr2.rotation.z -= dt * 0.4;

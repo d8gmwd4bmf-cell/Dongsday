@@ -1794,7 +1794,7 @@
             var isEl = e.isElite;
             var tx2, tz2, rad2, dmg2;
             if (isEl) {
-              tx2 = clamp(player.pos.x, -26, 26); tz2 = clamp(player.pos.z, -20, 20); rad2 = 3.0; dmg2 = e.atk * 1.15;
+              tx2 = clamp(player.pos.x, -30.3, 30.3); tz2 = clamp(player.pos.z, -20.3, 20.3); rad2 = 3.0; dmg2 = e.atk * 1.15;
             } else {
               tx2 = e.pos.x + pdx / pd * 1.3; tz2 = e.pos.z + pdz / pd * 1.3; rad2 = 1.85; dmg2 = e.atk;
             }
@@ -1969,7 +1969,7 @@
       },
       function (b) {
         var px = player.pos.x, pz = player.pos.z;
-        var mk = function (tx, tz, dur) { bossMeteor(clamp(tx, -20, 20), clamp(tz, -13, 13), 2.8, dur, b.atk * 1.05, 0xff2d3c); };
+        var mk = function (tx, tz, dur) { bossMeteor(clamp(tx, -30.3, 30.3), clamp(tz, -20.3, 20.3), 2.8, dur, b.atk * 1.05, 0xff2d3c); };
         mk(px, pz, 1.15);
         for (var i = 0; i < 4; i++) {
           var a = Math.random() * Math.PI * 2, r = 2.5 + Math.random() * 7;
@@ -2003,7 +2003,7 @@
         showToast('2학년 학년부장: "야근 망령들, 저 녀석을 잡아라!"', 'bad', 1900);
         for (var k = 0; k < 2; k++) {
           var a = (k === 0 ? -1 : 1) * 1.2;
-          var px = clamp(b.pos.x + Math.sin(b.yaw + a) * 3.5, -18, 18), pz = clamp(b.pos.z + Math.cos(b.yaw + a) * 3.5, -12, 12);
+          var px = clamp(b.pos.x + Math.sin(b.yaw + a) * 3.5, -29.3, 29.3), pz = clamp(b.pos.z + Math.cos(b.yaw + a) * 3.5, -19.8, 19.8);
           spawnMob(regionDef.mobs[1], false, new T.Vector3(px, 0, pz), -1);
           burst(new T.Vector3(px, 1, pz), 0xb455ff, 10, 6, 0.2, 0.5, 2);
         }
