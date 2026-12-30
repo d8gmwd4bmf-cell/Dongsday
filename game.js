@@ -1483,23 +1483,27 @@
       }
     }
   }
-  function addExpandingRing(center, startR, maxR, speed, dmg, color, knock) {
+  function addExpandingRing(center, startR, maxR, speed, dmg, color, knock, exact) {
     if (!worldGroup) return;
     var m = new T.Mesh(W.G.ring, new T.MeshBasicMaterial({ color: color != null ? color : 0xb455ff, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending }));
     m.rotation.x = -Math.PI / 2; m.position.set(center.x, 0.14, center.z);
     m.scale.set(startR, startR, 1);
     worldGroup.add(m);
-    rings.push({ m: m, r: startR, maxR: maxR, speed: speed, dmg: dmg, hit: false, cx: center.x, cz: center.z, knock: !!knock });
+    rings.push({ m: m, r: startR, prevR: 0, maxR: maxR, speed: speed, dmg: dmg, hit: false, cx: center.x, cz: center.z, knock: !!knock, exact: !!exact });
   }
   function updateRings(dt) {
     for (var i = rings.length - 1; i >= 0; i--) {
       var r = rings[i];
+      var prevR = r.prevR != null ? r.prevR : 0;
+      r.prevR = r.r;
       r.r += r.speed * dt;
       r.m.scale.set(r.r, r.r, 1);
       r.m.material.opacity = 0.9 * (1 - r.r / r.maxR);
       if (!r.hit && r.dmg > 0 && player && !player.dead) {
         var d = dist2(player.pos.x, player.pos.z, r.cx, r.cz);
-        if (Math.abs(d - r.r) <= 1.05) {
+        /* exact: 피해는 파동 전선이 실제로 플레이어를 통과할 때 한 번만, 그리고 표시 원(maxR) 밖으로는 절대 나가지 않는다 */
+        var inHit = r.exact ? (d > prevR && d <= Math.min(r.r, r.maxR)) : (Math.abs(d - r.r) <= 1.05);
+        if (inHit) {
           if (damagePlayer(r.dmg)) {
             r.hit = true;
             if (r.knock) {
@@ -1998,7 +2002,7 @@
           tg.position.set(tx, 0, tz);
           addTele(tg, 1.15 + (i % 2) * 0.2, function () {
             if (!b.alive) return;
-            if (hitCircle(tx, tz, 2.6)) damagePlayer(b.atk * 1.2);
+            if (hitCircle(tx, tz, 2.3)) damagePlayer(b.atk * 1.2);
             addFxPillar(new T.Vector3(tx, 0, tz), 0xffd35a, 1.6, 16);
             A.sfx('explode'); A.sfx('skill'); shake(0.35);
           }, { color: 0xffb020 });
@@ -2013,7 +2017,7 @@
         addTele(tg, 1.35, function () {
           if (!b.alive) return;
           A.sfx('explode'); shake(0.6);
-          addExpandingRing({ x: bx, z: bz }, 1.8, 17, 20, b.atk * 1.4, 0xffd35a, true);
+          addExpandingRing({ x: bx, z: bz }, 1.8, 13.5, 20, b.atk * 1.4, 0xffd35a, true, true);
         }, { color: 0xffb020 });
       },
       function (b) {
