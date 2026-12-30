@@ -11,7 +11,7 @@
   /* ============================= DOM ============================= */
   var el = {};
   function cacheEls() {
-    ['gl', 'titleScreen', 'btnContinue', 'btnStart', 'btnTitleGuide', 'btnTitleSound', 'guideLine',
+    ['gl', 'titleScreen', 'btnContinue', 'btnStart', 'btnTitleGuide', 'btnTitleSound', 'btnTitleOpening', 'guideLine',
       'classScreen', 'classCards', 'classDetail', 'btnClassConfirm', 'btnClassBack',
       'hud', 'hudClassName', 'hudClassIcon', 'hudLv', 'hpFill', 'hpText', 'mpFill', 'mpText', 'expFill', 'expText', 'goldText', 'stoneText',
       'btnMenu', 'btnGuide', 'btnMap', 'btnEquip', 'questBox', 'questText', 'bossBar', 'bossName', 'bossPhase', 'bossHpFill',
@@ -302,7 +302,9 @@
       return;
     }
   }
+  function cinemaActive() { return !!(DS.Cinema && DS.Cinema.isActive && DS.Cinema.isActive()); }
   function narrTick() {
+    if (cinemaActive()) return;
     if (mode !== 'play' || modalOpen || endingOpen || respawnOpen || narrHold) return;
     if (!narrState.id && narrPending.length && player && !player.dead) narrFlush();
     /* final boss: after the defeat animation and def_3 narration, the reward modal opens, then the Ending screen */
@@ -2472,9 +2474,35 @@
     narrThenEnding = false;
     finalReward = d.reward;
     if (d.reward && d.reward.exp) gainExp(d.reward.exp);
-    queueNarration('def_3');
     saveGame();
-    A.sfx('portal');
+    /* 3.3s 격파 연출 → 새벽 엔딩 시네마틱 → 최종 보상 모달 → 엔딩 화면 (보상 유실 없음) */
+    startEndingCinematic();
+  }
+
+  /* ============================= OPENING / ENDING CINEMATICS ============================= */
+  function playOpeningCine() {
+    if (cinemaActive()) return;
+    if (!DS.Cinema || !DS.Cinema.playOpening) return;
+    if (mode !== 'title') return;
+    A.stopBgm();
+    DS.Cinema.playOpening({
+      onEnd: function () {
+        if (mode === 'title') A.playBgm('title');
+      }
+    });
+  }
+  function startEndingCinematic() {
+    if (!DS.Cinema || !DS.Cinema.playEnding) { queueNarration('def_3'); return; }
+    paused = true;
+    if (el.hud) el.hud.classList.add('cine');
+    A.stopBgm();
+    DS.Cinema.playEnding({
+      onEnd: function () {
+        if (el.hud) el.hud.classList.remove('cine');
+        if (mode === 'play') paused = false;
+        /* 다음 프레임 narrTick이 finalReward를 소비해 보상 모달을 연다 → 확인 → 엔딩 화면 */
+      }
+    });
   }
 
   /* ============================= NEXT-REGION PORTAL ============================= */
@@ -3234,6 +3262,7 @@
     el.btnContinue.addEventListener('click', function () { A.sfx('ui'); continueGame(); });
     el.btnTitleGuide.addEventListener('click', function () { openGuide(); });
     el.btnTitleSound.addEventListener('click', function () { toggleMute(); A.sfx('ui'); });
+    if (el.btnTitleOpening) el.btnTitleOpening.addEventListener('click', function () { A.sfx('ui'); playOpeningCine(); });
 
     el.classCards.addEventListener('click', function (e) {
       var b = e.target.closest('.class-card');
@@ -3469,7 +3498,10 @@
     questHTML: function () { return el.questText ? el.questText.innerHTML : ''; },
     bossIntroDone: function () { return !!(boss && boss.introDone); },
     bossActive: function () { return !!(boss && boss.active); },
-    hurtPlayerNoReset: function (n) { if (player) { player.hp = Math.max(0, player.hp - n); } }
+    hurtPlayerNoReset: function (n) { if (player) { player.hp = Math.max(0, player.hp - n); } },
+    cinema: function () { return DS.Cinema ? DS.Cinema.state() : null; },
+    playOpeningCine: playOpeningCine,
+    cinemaActive: function () { return cinemaActive(); }
   };
 
   /* ============================= BOOT ============================= */
@@ -3490,6 +3522,11 @@
     refreshTitle();
     showTitle();
     requestAnimationFrame(loop);
+    /* 첫 실행에 한 번, 오프닝 시네마틱을 타이틀 위에서 자동 재생 (ds_opening_seen) */
+    if (DS.Cinema && DS.Cinema.openingSeen && !DS.Cinema.openingSeen()) {
+      DS.Cinema.markOpeningSeen();
+      setTimeout(function () { if (mode === 'title' && !modalOpen) playOpeningCine(); }, 320);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

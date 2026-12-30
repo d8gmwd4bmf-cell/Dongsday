@@ -259,6 +259,23 @@ DS.Audio = (function () {
         case 'enhance': tone(d, 'sine', 660, t, 0.2, 0.16, { to: 1320 }); noise(d, nt(0.05), 0.3, 0.1, 'highpass', 5000); break;
         case 'enhfail': tone(d, 'sawtooth', 220, t, 0.3, 0.16, { to: 90, lp: 800 }); break;
         case 'deny': tone(d, 'square', 150, t, 0.08, 0.12); break;
+        /* ---------- cinema cues (오프닝·엔딩 시네마틱) ---------- */
+        case 'cine_step': tone(d, 'sine', 92, t, 0.09, 0.26, { to: 46, atk: 0.002 }); noise(d, t, 0.07, 0.12, 'lowpass', 340); break;
+        case 'cine_snatch': noise(d, t, 0.2, 0.32, 'bandpass', 900, 0.9); tone(d, 'sawtooth', 320, t, 0.16, 0.12, { to: 1500, lp: 2400 }); break;
+        case 'cine_whip': noise(d, t, 0.24, 0.3, 'bandpass', 2400, 1.6); tone(d, 'triangle', 900, t, 0.16, 0.1, { to: 220 }); break;
+        case 'cine_boom': tone(d, 'sine', 70, t, 1.5, 0.55, { to: 28, atk: 0.01 }); tone(d, 'sawtooth', 55, t, 1.1, 0.16, { to: 30, lp: 240, atk: 0.01 }); noise(d, t, 1.0, 0.24, 'lowpass', 160); break;
+        case 'cine_wind': for (var wi = 0; wi < 6; wi++) noise(d, nt(wi * 0.42), 0.75, 0.11, 'bandpass', 260 + wi * 60, 0.7); break;
+        case 'cine_thunder': noise(d, t, 0.18, 0.42, 'highpass', 1100); noise(d, nt(0.02), 1.4, 0.42, 'lowpass', 380); tone(d, 'sine', 62, t, 1.2, 0.4, { to: 26, atk: 0.004 }); tone(d, 'sawtooth', 130, t, 0.3, 0.14, { to: 40, lp: 600 }); break;
+        case 'cine_heart': tone(d, 'sine', 66, t, 0.22, 0.62, { to: 32, atk: 0.006 }); tone(d, 'sine', 54, nt(0.15), 0.26, 0.42, { to: 30, atk: 0.008 }); noise(d, t, 0.12, 0.12, 'lowpass', 120); break;
+        case 'cine_snap': tone(d, 'sine', 90, t, 0.5, 0.5, { to: 30, atk: 0.003 }); noise(d, t, 0.3, 0.32, 'lowpass', 900); tone(d, 'sawtooth', 700, t, 0.14, 0.12, { to: 120, lp: 2200 }); break;
+        case 'cine_rise': tone(d, 'sawtooth', 110, t, 1.05, 0.14, { to: 520, lp: 2000, atk: 0.05 }); tone(d, 'square', 220, t, 1.05, 0.07, { to: 880, lp: 2600, atk: 0.08 }); for (var ri = 0; ri < 9; ri++) snare(d, nt(0.18 + ri * 0.095 + ri * ri * 0.005), 0.08 + ri * 0.022); break;
+        case 'cine_slam': tone(d, 'sine', 92, t, 0.9, 0.6, { to: 30, atk: 0.002 }); noise(d, t, 0.55, 0.38, 'lowpass', 1400); noise(d, t, 0.25, 0.26, 'highpass', 2600); [196, 262, 392, 523].forEach(function (f) { tone(d, 'sawtooth', f, t, 1.3, 0.09, { to: f * 0.99, lp: 1700, atk: 0.004 }); }); break;
+        case 'cine_shatter': for (var si = 0; si < 12; si++) noise(d, nt(si * 0.045 + (si % 3) * 0.012), 0.16, 0.2 - si * 0.012, 'highpass', 2200 + (si * 733) % 4200); tone(d, 'triangle', 1870, t, 0.5, 0.1, { to: 340 }); break;
+        case 'cine_dawn': [392, 494, 587, 784, 988].forEach(function (f, i) { tone(d, 'sine', f, nt(i * 0.11), 1.1, 0.11, { atk: 0.04 }); tone(d, 'triangle', f * 1.5, nt(i * 0.11 + 0.03), 0.7, 0.035, { atk: 0.05 }); }); break;
+        case 'cine_shimmer': for (var hi = 0; hi < 7; hi++) tone(d, 'sine', 1320 + ((hi * 499) % 1500), nt(hi * 0.07), 0.42, 0.08, { atk: 0.008 }); break;
+        case 'cine_party': [523, 659, 784, 1047, 784, 1047, 1319].forEach(function (f, i) { tone(d, 'square', f, nt(i * 0.075), 0.22, 0.09, { lp: 3000 }); tone(d, 'triangle', f * 0.5, nt(i * 0.075), 0.26, 0.12); }); noise(d, t, 0.15, 0.22, 'highpass', 3200); break;
+        case 'cine_firework': tone(d, 'sine', 300, t, 0.2, 0.22, { to: 70 }); noise(d, t, 0.25, 0.3, 'lowpass', 1800); for (var fi = 0; fi < 8; fi++) noise(d, nt(0.12 + fi * 0.055), 0.08, 0.12, 'highpass', 3600 + fi * 420); break;
+        case 'cine_finale': [262, 330, 392, 523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(d, 'triangle', f, nt(i * 0.075), 1.2, 0.12, { atk: 0.01 }); tone(d, 'sawtooth', f / 2, nt(i * 0.075), 0.9, 0.045, { lp: 1600 }); }); noise(d, nt(0.05), 0.8, 0.14, 'highpass', 5200); break;
       }
     } catch (e) {}
   }
