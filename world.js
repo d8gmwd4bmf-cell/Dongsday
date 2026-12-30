@@ -920,14 +920,17 @@ DS.W = (function () {
     /* desk name plate */
     g.add(box(goldM, 2.4, 0.7, 0.12, 0, 2.8, -15.9));
 
-    /* stained-glass rift window on back wall */
+    /* stained-glass rift window on back wall.
+       Depth layering (wall front face is z=-21.50): pane -21.34, arch -21.38, mullions -21.35..-21.13.
+       The arch is an upper half-disc that only touches the pane along its top edge instead of overlapping it,
+       so no two window faces are ever coplanar (this used to z-fight/flicker while the camera moved). */
     var stex = stainedTex();
-    var winM = new T.MeshBasicMaterial({ map: stex, fog: false });
-    var win = new T.Mesh(new T.PlaneGeometry(11, 10.5), winM); win.position.set(0, 9.2, -21.4); g.add(win);
-    var winTop = mesh(G.circle, winM, 11, 11, 1, 0, 14.45, -21.4); g.add(winTop);
-    g.add(box(lam(0x2a1a14), 0.5, 10.5, 0.3, -5.6, 9.2, -21.35));
-    g.add(box(lam(0x2a1a14), 0.5, 10.5, 0.3, 5.6, 9.2, -21.35));
-    g.add(box(lam(0x2a1a14), 11.7, 0.5, 0.3, 0, 3.9, -21.35));
+    var winM = new T.MeshBasicMaterial({ map: stex, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    var win = new T.Mesh(new T.PlaneGeometry(11, 10.5), winM); win.position.set(0, 9.2, -21.34); g.add(win);
+    var winTop = new T.Mesh(new T.CircleGeometry(5.5, 40, 0, Math.PI), winM); winTop.position.set(0, 14.45, -21.38); g.add(winTop);
+    g.add(box(lam(0x2a1a14), 0.5, 10.5, 0.22, -5.6, 9.2, -21.24));
+    g.add(box(lam(0x2a1a14), 0.5, 10.5, 0.22, 5.6, 9.2, -21.24));
+    g.add(box(lam(0x2a1a14), 11.7, 0.5, 0.22, 0, 3.9, -21.24));
 
     /* chandelier */
     var chand = new T.Group(); chand.position.set(0, 12.4, -3); g.add(chand);

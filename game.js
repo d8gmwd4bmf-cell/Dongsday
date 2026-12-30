@@ -67,9 +67,9 @@
   /* cinematic narration state */
   var narrSeen = [], narrPending = [], narrHold = false, narrThenEnding = false;
   var narrState = { id: null, lines: [], idx: 0, full: '', shown: 0, typing: false, timer: null };
-  /* narration cutscene camera: temporary 승훈 stage → boss reveal → smooth hand-back */
+  /* narration cutscene camera: region intros stage 승훈 → boss reveal; boss encounters (enc_*) frame the boss directly (no 승훈) → smooth hand-back */
   var cut = {
-    active: false, id: null, phase: null, t: 0, phaseT: 0, sh: null,
+    active: false, id: null, enc: false, cineProps: false, phase: null, t: 0, phaseT: 0, sh: null,
     shPos: new T.Vector3(), shYaw: 0, hasBoss: false, bossRef: null,
     bossPos: new T.Vector3(), bossYaw: 0, bossScale: 1.75, bannerOn: false, lastLook: new T.Vector3()
   };
@@ -228,10 +228,13 @@
     el.narration.classList.add('typing');
     el.narrStep.textContent = (narrState.idx + 1) + ' / ' + narrState.lines.length;
     el.btnNarrNext.textContent = (narrState.idx === narrState.lines.length - 1) ? '계속 ▶' : '다음 ▶';
-    /* final line → pan/zoom to the region boss with the boss name reveal; earlier lines stay on 승훈 */
+    /* final line → pan/zoom to the region boss with the boss name reveal; earlier lines stay on 승훈.
+       Boss encounter narrations (enc_*) already frame the boss from line 1; the name banner refreshes on the last line. */
     if (cut.active && cut.id === narrState.id) {
       var isLast = narrState.idx >= narrState.lines.length - 1;
-      if (isLast && cut.hasBoss) {
+      if (cut.enc) {
+        if (isLast && cut.hasBoss && cut.phaseT > 0.3) showBossReveal(cut.bossRef.def, true);
+      } else if (isLast && cut.hasBoss) {
         if (cut.phase !== 'boss') {
           cut.phase = 'boss'; cut.phaseT = 0;
           if (cut.bossRef && cut.bossRef.def) showBossReveal(cut.bossRef.def);
@@ -314,17 +317,18 @@
 
   /* ============================= NARRATION CINEMATIC CAMERA ============================= */
   /* Only narration ids that stage a cutscene: region intros (region_0..3) and boss encounters (enc_0..3).
-     While lines play, a cutscene-only 플레이보이승훈 (no arrow marker) is framed in the live region;
-     on the final line the camera pans/zooms onto the region boss with the Boss Name banner;
-     on finish or 건너뛰기 he is removed at once and the chase camera blends back in. */
+     Region intros keep the cutscene-only 플레이보이승훈 (no arrow marker) framed in the live region, then pan/zoom
+     onto the boss on the final line. Boss encounters (enc_*) never spawn 승훈: the camera frames the boss directly
+     with a slow push-in and the Boss Name banner. On finish/건너뛰기 the chase camera blends back in. */
   function isCineNarr(id) { return /^(region|enc)_[0-3]$/.test(id || ''); }
+  function isEncNarr(id) { return /^enc_[0-3]$/.test(id || ''); }
 
   function hideBossReveal() {
     if (cutBannerTimer) { clearTimeout(cutBannerTimer); cutBannerTimer = null; }
     if (el.bossReveal) { el.bossReveal.classList.add('hidden'); el.bossReveal.classList.remove('out'); el.bossReveal.style.animation = ''; }
     cut.bannerOn = false;
   }
-  function showBossReveal(bdef) {
+  function showBossReveal(bdef, silent) {
     if (!el.bossReveal || !bdef) return;
     el.bossRevealTitle.textContent = bdef.title || '';
     el.bossRevealName.textContent = bdef.name || '';
@@ -339,46 +343,62 @@
       cutBannerTimer = null;
       if (el.bossReveal) el.bossReveal.classList.add('out');
     }, 2600);
-    A.sfx('boss');
+    if (!silent) A.sfx('boss');
   }
 
   function startNarrationCutscene(id) {
     if (!player || !scene) return;
     endNarrationCutscene(true);
     var b = (boss && boss.alive) ? boss : null;
-    cut.active = true; cut.id = id; cut.phase = 'seunghoon'; cut.t = 0; cut.phaseT = 0;
+    var enc = isEncNarr(id);
+    cut.active = true; cut.id = id; cut.enc = enc; cut.phase = enc ? 'boss' : 'seunghoon'; cut.t = 0; cut.phaseT = 0;
     cut.hasBoss = !!b; cut.bossRef = b; cut.bannerOn = false;
     camCine = null;
     camBlend = null;
     if (el.hud) el.hud.classList.add('cine');
     if (el.narration) el.narration.classList.add('cine');
     if (el.regionBanner) el.regionBanner.classList.add('cine');
-    if (el.warningBanner) el.warningBanner.classList.add('hidden');   /* the Boss Name banner takes over on the final line */
+    if (el.warningBanner) el.warningBanner.classList.add('hidden');   /* the Boss Name banner takes over */
     if (player.group) player.group.visible = false;   /* the player is not staged in the cutscene frame */
+    /* boss encounter shot: hide the orbiting desks/books of 2학년 2반 so nothing can drift in front of Dr. Dong */
+    if (enc && regionRT && regionRT.setCinematic) { regionRT.setCinematic(true); cut.cineProps = true; }
     var dirX = 0, dirZ = -1;
     if (b) {
-      var dfx = b.pos.x - player.pos.x, dfz = b.pos.z - player.pos.z, dl = Math.hypot(dfx, dfz) || 1;
-      dirX = dfx / dl; dirZ = dfz / dl;
       cut.bossPos.set(b.pos.x, 0, b.pos.z);
-      cut.bossYaw = Math.atan2(player.pos.x - b.pos.x, player.pos.z - b.pos.z);
+      if (enc) {
+        /* encounter shot is always taken from the region's entrance (spawn) side, so the boss is framed face-on
+           against the room's backdrop and the camera never ends up inside a wall, portal or orbiting prop */
+        var sp = (regionDef && regionDef.spawn) ? regionDef.spawn : { x: 0, z: 8 };
+        cut.bossYaw = Math.atan2(sp.x - b.pos.x, sp.z - b.pos.z);
+      } else {
+        var dfx = b.pos.x - player.pos.x, dfz = b.pos.z - player.pos.z, dl = Math.hypot(dfx, dfz) || 1;
+        dirX = dfx / dl; dirZ = dfz / dl;
+        cut.bossYaw = Math.atan2(player.pos.x - b.pos.x, player.pos.z - b.pos.z);
+      }
       cut.bossScale = b.def.kind === 'principal' ? 1.95 : (b.def.kind === 'dong' ? 2.05 : 1.75);
     } else {
       var df = facingDir(player.yaw); dirX = df.x; dirZ = df.z;
     }
-    /* 승훈 stands 2.45 units in front of the player toward the boss (never with any field arrow marker) */
-    cut.shPos.set(player.pos.x + dirX * 2.45, 0, player.pos.z + dirZ * 2.45);
-    var tmp = { x: cut.shPos.x, z: cut.shPos.z };
-    if (regionRT && regionRT.clamp) { regionRT.clamp(tmp); cut.shPos.x = tmp.x; cut.shPos.z = tmp.z; }
-    cut.shYaw = Math.atan2(player.pos.x - cut.shPos.x, player.pos.z - cut.shPos.z);
-    var sh = buildSeunghoon(1.35);
-    sh.group.position.copy(cut.shPos);
-    sh.group.rotation.y = cut.shYaw;
-    poseHumanoid(sh, { t: 0, walk: 0, walkPhase: 0 });
-    scene.add(sh.group);
-    cut.sh = sh;
+    if (enc) {
+      /* boss encounter: no temporary 승훈 at all — the boss is the subject from the first line */
+      cut.sh = null;
+    } else {
+      /* 승훈 stands 2.45 units in front of the player toward the boss (never with any field arrow marker) */
+      cut.shPos.set(player.pos.x + dirX * 2.45, 0, player.pos.z + dirZ * 2.45);
+      var tmp = { x: cut.shPos.x, z: cut.shPos.z };
+      if (regionRT && regionRT.clamp) { regionRT.clamp(tmp); cut.shPos.x = tmp.x; cut.shPos.z = tmp.z; }
+      cut.shYaw = Math.atan2(player.pos.x - cut.shPos.x, player.pos.z - cut.shPos.z);
+      var sh = buildSeunghoon(1.35);
+      sh.group.position.copy(cut.shPos);
+      sh.group.rotation.y = cut.shYaw;
+      poseHumanoid(sh, { t: 0, walk: 0, walkPhase: 0 });
+      scene.add(sh.group);
+      cut.sh = sh;
+    }
     if (b) {
       b.yaw = cut.bossYaw;
       if (b.spawnT < 0) b.spawnT = 0;
+      if (enc) showBossReveal(b.def);
     }
   }
 
@@ -394,12 +414,16 @@
       W.disposeGroup(cut.sh.group);
       cut.sh = null;
     }
+    if (cut.cineProps) {
+      if (regionRT && regionRT.setCinematic) regionRT.setCinematic(false);
+      cut.cineProps = false;
+    }
     hideBossReveal();
     if (el.hud) el.hud.classList.remove('cine');
     if (el.narration) el.narration.classList.remove('cine');
     if (el.regionBanner) el.regionBanner.classList.remove('cine');
     if (player && player.group) player.group.visible = true;
-    cut.active = false; cut.id = null; cut.phase = null; cut.hasBoss = false; cut.bossRef = null;
+    cut.active = false; cut.id = null; cut.enc = false; cut.phase = null; cut.hasBoss = false; cut.bossRef = null;
     cut.t = 0; cut.phaseT = 0;
     if (instant) camBlend = null;
     else if (was) startCamBlend();
@@ -452,9 +476,23 @@
     var fx = Math.sin(cut.bossYaw), fz = Math.cos(cut.bossYaw);
     var sx = Math.cos(cut.bossYaw), sz = -Math.sin(cut.bossYaw);
     var bs = cut.bossScale;
-    var u = clamp(cut.phaseT / 3.4, 0, 1);
-    var dist = (8.1 - 1.1 * u) * (bs / 1.75);
-    var sway = Math.sin(cut.phaseT * 0.6) * 0.25;
+    var u = clamp(cut.phaseT / (cut.enc ? 9 : 3.4), 0, 1);
+    var sway, dist, side, lookSide, lookY;
+    if (cut.enc) {
+      /* boss encounter hero shot: close, face-on, slow continuous push-in (boss is ~2.2 units tall) */
+      dist = 6.0 - 1.15 * u;
+      side = dist * 0.18 + Math.sin(cut.phaseT * 0.55) * 0.14;
+      lookSide = -0.06; lookY = 1.36;
+      outPos.set(
+        cut.bossPos.x + fx * dist + sx * side,
+        1.62 + Math.sin(cut.phaseT * 0.8) * 0.03,
+        cut.bossPos.z + fz * dist + sz * side
+      );
+      outLook.set(cut.bossPos.x - sx * lookSide, lookY, cut.bossPos.z - sz * lookSide);
+      return;
+    }
+    dist = (8.1 - 1.1 * u) * (bs / 1.75);
+    sway = Math.sin(cut.phaseT * 0.6) * 0.25;
     outPos.set(
       cut.bossPos.x + fx * dist + sx * (dist * 0.28 + sway),
       1.9 + bs * 0.2,
@@ -463,14 +501,27 @@
     outLook.set(cut.bossPos.x - sx * 0.55, bs * 1.22 + (cut.bossRef && cut.bossRef.def.kind === 'dong' ? 0.15 : 0), cut.bossPos.z - sz * 0.55);
   }
   function updateCutsceneCamera() {
-    shShotPos(_cutP, _cutL);
     if (cut.phase === 'boss' && cut.hasBoss) {
       bossShotPos(_cutP2, _cutL2);
+      if (!cut.sh) {
+        /* boss encounter cutscene (no 승훈): the boss shot is the whole shot */
+        camera.position.copy(_cutP2);
+        camera.lookAt(_cutL2);
+        cut.lastLook.copy(_cutL2);
+        return;
+      }
+      shShotPos(_cutP, _cutL);
       var k = clamp(cut.phaseT / 0.95, 0, 1);
       k = k * k * (3 - 2 * k);
       _cutP.lerp(_cutP2, k);
       _cutL.lerp(_cutL2, k);
+      camera.position.copy(_cutP);
+      camera.lookAt(_cutL);
+      cut.lastLook.copy(_cutL);
+      return;
     }
+    if (!cut.sh) return;   /* nothing staged: leave the current camera alone */
+    shShotPos(_cutP, _cutL);
     camera.position.copy(_cutP);
     camera.lookAt(_cutL);
     cut.lastLook.copy(_cutL);
@@ -1030,12 +1081,13 @@
       return;
     }
     var st = totalStats();
-    p.mp = Math.min(p.maxMp, p.mp + (st.mpRegen + 1.2) * dt);
-    /* automatic HP regeneration: steady 2% max HP/s in combat, 4.5%/s after 4s without taking damage */
+    /* passive MP regeneration: 1/3 of the previous rate ((class mpRegen + 1.2) / 3 per second) */
+    p.mp = Math.min(p.maxMp, p.mp + (st.mpRegen + 1.2) / 3 * dt);
+    /* automatic HP regeneration: 1/3 of the previous rates — 0.02/3 ≈ 0.67% max HP/s in combat, 0.045/3 = 1.5%/s after 4s without taking damage */
     p.noDmgT += dt;
     var hpBefore = p.hp;
     if (p.hp > 0 && p.hp < p.maxHp) {
-      var regenPct = p.noDmgT >= 4 ? 0.045 : 0.02;
+      var regenPct = (p.noDmgT >= 4 ? 0.045 : 0.02) / 3;
       p.hp = Math.min(p.maxHp, p.hp + p.maxHp * regenPct * dt);
     }
     p.regening = p.hp > hpBefore + 0.0001;
@@ -3329,7 +3381,7 @@
     openModal: function () { return modalOpen; },
     cut: function () {
       return {
-        active: cut.active, id: cut.id, phase: cut.phase, hasBoss: cut.hasBoss, sh: !!cut.sh,
+        active: cut.active, id: cut.id, enc: cut.enc, cineProps: cut.cineProps, phase: cut.phase, hasBoss: cut.hasBoss, sh: !!cut.sh,
         banner: !!(el.bossReveal && !el.bossReveal.classList.contains('hidden') && !el.bossReveal.classList.contains('out')),
         bannerName: el.bossRevealName ? el.bossRevealName.textContent : '',
         bannerTitle: el.bossRevealTitle ? el.bossRevealTitle.textContent : '',
